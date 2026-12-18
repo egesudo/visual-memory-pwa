@@ -1,7 +1,7 @@
 // Import → OCR → CLIP → category, tags, source. One photo at a time to stay inside iPhone memory limits.
 import exifr from 'exifr';
 import { db, asBlob } from './db';
-import { categories, OTHER_PROMPTS, VOCAB, type CategoryId } from '../app/data';
+import { categories, OTHER_PROMPTS, SUB_TAGS, VOCAB, type CategoryId } from '../app/data';
 
 // Tuning values: CLIP cosine scores usually sit between 0.15 and 0.35. Adjust after real-phone tests.
 const MIN_CATEGORY = 0.2;
@@ -73,16 +73,6 @@ function labels(embedTexts: (t: string[]) => Promise<Float32Array[]>) {
     };
   })());
 }
-
-/** Tags that fit each sub-category (only names from VOCAB count). */
-const SUB_TAGS: Record<string, string[]> = {
-  'Kafeler': ['kafe', 'kahve', 'tatlı'], 'Restoranlar': ['restoran', 'yemek', 'tatlı'], 'Barlar': ['kokteyl', 'bira'],
-  'Müzeler': ['müze', 'tablo', 'bilet'], 'Doğa ve manzara': ['manzara', 'deniz', 'dağ', 'orman', 'plaj', 'gün batımı', 'çiçek'],
-  'Konserler': ['konser', 'sahne', 'afiş', 'bilet'], 'Sergiler': ['tablo', 'afiş'], 'Tiyatro': ['tiyatro', 'sahne', 'bilet'],
-  'Pazar ve festival': ['pazar'], 'Ders notları': ['not'], 'Kod': ['kod'], 'Slaytlar': ['slayt'], 'Kitap sayfaları': ['kitap'],
-  'Spor': ['spor', 'bisiklet'], 'Yürüyüş': ['yürüyüş', 'harita', 'orman', 'dağ'], 'Seyahat': ['uçak', 'şehir', 'plaj'],
-  'Alışveriş': ['ayakkabı', 'sneaker', 'kıyafet'],
-};
 
 function classify(L: Labels, emb: Float32Array, text: string, dot: (a: Float32Array, b: Float32Array) => number) {
   let best = { score: -1, cat: null as CategoryId | null, sub: '' };

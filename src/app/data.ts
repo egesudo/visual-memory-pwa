@@ -33,6 +33,17 @@ export const categories: Category[] = [
   ] },
 ];
 
+/** Tags that fit each sub-category (only names from VOCAB count). Also tells search which
+ * category a question is about ("konser" → Konserler → Etkinlikler). */
+export const SUB_TAGS: Record<string, string[]> = {
+  'Kafeler': ['kafe', 'kahve', 'tatlı'], 'Restoranlar': ['restoran', 'yemek', 'tatlı'], 'Barlar': ['kokteyl', 'bira'],
+  'Müzeler': ['müze', 'tablo', 'bilet'], 'Doğa ve manzara': ['manzara', 'deniz', 'dağ', 'orman', 'plaj', 'gün batımı', 'çiçek'],
+  'Konserler': ['konser', 'sahne', 'afiş', 'bilet'], 'Sergiler': ['tablo', 'afiş'], 'Tiyatro': ['tiyatro', 'sahne', 'bilet'],
+  'Pazar ve festival': ['pazar'], 'Ders notları': ['not'], 'Kod': ['kod'], 'Slaytlar': ['slayt'], 'Kitap sayfaları': ['kitap'],
+  'Spor': ['spor', 'bisiklet'], 'Yürüyüş': ['yürüyüş', 'harita', 'orman', 'dağ'], 'Seyahat': ['uçak', 'şehir', 'plaj'],
+  'Alışveriş': ['ayakkabı', 'sneaker', 'kıyafet'],
+};
+
 /** Photos that are not saved "memories": these win over the categories above. */
 export const OTHER_PROMPTS = [
   'a selfie of a person', 'a photo of a pet', 'a blurry random photo',

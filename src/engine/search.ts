@@ -1,6 +1,6 @@
 // Hybrid search: date filter + keyword (OCR, tags, title) + CLIP meaning match.
 import { db } from './db';
-import { QUERY_EXTRA, VOCAB, type Item } from '../app/data';
+import { categories, QUERY_EXTRA, SUB_TAGS, VOCAB, type CategoryId, type Item } from '../app/data';
 
 const SEM_MIN = 0.24; // tune after real-phone tests
 const KW_WEIGHT = 0.05;
@@ -54,8 +54,12 @@ export async function searchPhotos(q: string, items: Item[]): Promise<SearchResu
     })
 ;
   const best = Math.max(0, ...scored.map((h) => h.sem));
+  // Categories the question is about ("konser" → Etkinlikler). A match by meaning alone must be from one
+  // of them; a photo whose text has the word always counts.
+  const aimed = new Set<CategoryId>(categories.filter((c) => c.subs.some((s) => matched.some(([tr]) => SUB_TAGS[s.name]?.includes(tr)))).map((c) => c.id));
+  const fits = (m: Item) => (aimed.size ? !!m.cat && aimed.has(m.cat) : !!m.cat);
   const hits = scored
-    .filter((h) => h.kw > 0 || (!!h.m.cat && h.sem >= SEM_MIN && h.sem >= best - SEM_NEAR)) // tags only help the order
+    .filter((h) => h.kw > 0 || (fits(h.m) && h.sem >= SEM_MIN && h.sem >= best - SEM_NEAR)) // tags only help the order
     .sort((a, b) => b.score - a.score)
     .slice(0, 30)
     .map((h) => h.m);
