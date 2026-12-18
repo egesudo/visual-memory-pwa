@@ -4,6 +4,7 @@ import { CatIcon, Frame, Sprig } from './Ornaments';
 import { Stage, stageCatch, type StageStation } from './Stage';
 import { Ask, AskBar } from './Ask';
 import { Sort } from './Sort';
+import { WelcomeArt } from './WelcomeArt';
 import { Review } from './Review';
 import { Detail } from './Detail';
 import { Collection } from './Collection';
@@ -122,7 +123,8 @@ function PickButton({ onPick, class: cls, children }: { onPick: (f: File[]) => v
 function Welcome({ onPick }: { onPick: (f: File[]) => void }) {
   return (
     <>
-      <section class="copy">
+      <section class="copy welcome">
+        <WelcomeArt />
         <Seal />
         <h1>Ekran görüntülerinde saklı olanı yakala</h1>
         <p>Kaydettiğin yerleri, etkinlikleri, ders notlarını, aktiviteleri, kariyer fırsatlarını ve alışverişlerini bulur, kendi göllerine ayırır. Fotoğrafların telefonundan çıkmaz.</p>

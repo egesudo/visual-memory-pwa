@@ -306,3 +306,41 @@ button.sort-head { cursor: pointer; }
 /* Back buttons sit clear of the frame's corner sprays */
 .ask-top { padding: calc(30px + env(safe-area-inset-top)) 16px 0 34px; }
 .ask .ask-top { top: 20px; left: 24px; padding: 0; }
+
+/* Welcome illustration: ensō, leaping koi and a drifting photo, in the empty corner beside the headline */
+.welcome { position: relative; }
+.welcome > :not(.welcome-art) { position: relative; }
+.welcome-art { position: absolute; top: -36px; right: 20px; width: min(33vw, 128px); height: auto; pointer-events: none; overflow: visible; }
+.wa-waves path { fill: none; stroke: var(--ai); stroke-width: 1.1; opacity: .55; }
+.wa-waves g path:first-child { fill: color-mix(in srgb, var(--ai) 10%, var(--washi)); }
+.wa-deep { fill: color-mix(in srgb, var(--ai) 14%, var(--washi)); }
+.wa-splash path { fill: none; stroke: var(--ai); stroke-width: 1.2; stroke-linecap: round; opacity: .7; }
+.wa-splash circle { fill: var(--ai); opacity: .6; }
+.wa-white { fill: var(--paper); stroke: var(--sumi); stroke-width: 1.1; }
+.wa-red { fill: var(--shu); stroke: var(--sumi); stroke-width: .9; stroke-linejoin: round; }
+.wa-eye { fill: var(--sumi); }
+.wa-enso { fill: none; stroke: var(--sumi); stroke-width: 5; stroke-linecap: round; opacity: .9; }
+.wa-press { fill: none; stroke: var(--sumi); stroke-width: 4; stroke-linecap: round; opacity: .9; }
+.wa-paper { fill: var(--paper); stroke: var(--sumi); stroke-width: 1.1; }
+.wa-sky { fill: var(--ai); }
+.wa-sun { fill: var(--shu); }
+.wa-fuji { fill: color-mix(in srgb, var(--ai) 55%, var(--paper)); }
+.wa-snow { fill: var(--paper); }
+.wa-glint { fill: var(--kincha); }
+.wa-petal { fill: #EFB7BF; stroke: color-mix(in srgb, var(--shu) 40%, #EFB7BF); stroke-width: .5; }
+.wa-p1 { transform: translate(20px, 30px) rotate(20deg); }
+.wa-p2 { transform: translate(124px, 112px) rotate(-30deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .wa-koi { animation: waSway 4.8s ease-in-out infinite; transform-box: fill-box; transform-origin: 20% 50%; }
+  .wa-tail { animation: waFlick .9s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 100% 40%; }
+  .wa-card { animation: waDrift 6s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+  .wa-glint { animation: waGlint 3s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+  .wa-p1 { animation: waPetal1 9s linear infinite; }
+  .wa-p2 { animation: waPetal2 11s linear infinite 2s; }
+}
+@keyframes waSway { 0%, 100% { transform: translate(0, 0) rotate(0deg); } 50% { transform: translate(2px, -3px) rotate(-4deg); } }
+@keyframes waFlick { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
+@keyframes waDrift { 0%, 100% { transform: translate(0, 0) rotate(0deg); } 50% { transform: translate(-2px, -4px) rotate(-3deg); } }
+@keyframes waGlint { 0%, 70%, 100% { opacity: 0; transform: scale(.4); } 80% { opacity: 1; transform: scale(1); } }
+@keyframes waPetal1 { from { transform: translate(18px, 20px) rotate(0deg); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { transform: translate(60px, 150px) rotate(220deg); opacity: 0; } }
+@keyframes waPetal2 { from { transform: translate(130px, 40px) rotate(0deg); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { transform: translate(96px, 160px) rotate(-200deg); opacity: 0; } }
