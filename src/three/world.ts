@@ -22,9 +22,10 @@ export interface World {
   leap(cat: Category, thumb: Blob | undefined, onLand?: () => void): void;
   /** End of sorting: every jar that got photos spills over. */
   overflow(): void;
-  /** Ask: 'wait' = the lantern twitches while searching, 'caught' = it is tugged and a koi leaps, 'cycle' = calm. */
+  /** Ask: 'wait' = the float is cast and twitches while searching, 'caught' = it is pulled under and a koi leaps, 'cycle' = calm. */
   setFloatMode(mode: 'cycle' | 'wait' | 'caught'): void;
-  stats(): { fps: number; triangles: number; calls: number };
+  /** koi: where the koi are now, in canvas CSS px (for the lab and tests). */
+  stats(): { fps: number; triangles: number; calls: number; koi: [number, number][] };
   dispose(): void;
 }
 
@@ -34,6 +35,8 @@ const HORIZON = 660;
 /** How big things look at a water line y (1 = the boat's water line; the lake recedes toward the horizon). */
 const depth = (y: number) => Math.min(4, Math.max(0.12, (y - 652) / 330));
 const NET = { x: 1021, y: 960 };
+/** Where the cast float lands (the sun's path, clear of the lantern) and where it is reeled to before it is lifted out. */
+const LAND = { x: 990, y: 798 }, NEAR = { x: 960, y: 850 };
 /** The rod at rest, from the fisherman's hands (its pivot) to the tip, and the fishing line's guides along it. */
 const ROD = [[704, 826], ...LAYOUT.rod.slice(0, -1)] as const;
 const ROD_TIP = { x: ROD[ROD.length - 1][0], y: ROD[ROD.length - 1][1] };
@@ -79,6 +82,13 @@ const glowTex = canvasTexture(64, 64, (g) => {
   g.fillStyle = r; g.fillRect(0, 0, 64, 64);
 });
 const dotTex = canvasTexture(32, 32, (g) => { g.fillStyle = '#fff'; g.beginPath(); g.ellipse(16, 16, 14, 9, 0.6, 0, Math.PI * 2); g.fill(); });
+// The cast float: red cap, white body, a short dark stem.
+const floatTex = canvasTexture(32, 48, (g) => {
+  g.fillStyle = '#3A2A20'; g.fillRect(15, 0, 2, 12);
+  g.fillStyle = '#D23B2A'; g.beginPath(); g.ellipse(16, 24, 9, 12, 0, Math.PI, 0); g.fill();
+  g.fillStyle = '#F4EEE2'; g.beginPath(); g.ellipse(16, 24, 9, 14, 0, 0, Math.PI); g.fill();
+  g.strokeStyle = 'rgba(40,25,15,.55)'; g.lineWidth = 1.5; g.beginPath(); g.ellipse(16, 25, 9, 13, 0, 0, Math.PI * 2); g.stroke();
+});
 // A forked koi tail for leaping photo cards.
 const tailTex = canvasTexture(64, 64, (g) => {
   g.fillStyle = '#E0592F';
@@ -124,6 +134,7 @@ function motionMask() {
 export function createWorld(canvas: HTMLCanvasElement): World {
   // The painting's colours pass through untouched: no colour-space conversion anywhere.
   THREE.ColorManagement.enabled = false;
+  const FOAM_C = new THREE.Color(FOAM), PETAL = new THREE.Color('#F2B9C4');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.setClearColor('#5C7088');
@@ -198,15 +209,25 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     return m;
   };
 
-  // --- koi swimming in the open water (paths keep clear of the boat, island and lily pads) -------------
+  // --- koi swimming in the open water (paths keep clear of the boat, island and lily pads). While a scan
+  // runs, more rise from the deep (extra = 1), one by one, and sink away when it ends ---------------------
   const school = ([
-    ['a', 716, 1102, 80, 18, 0.25], ['b', 886, 1114, 95, 24, -0.2], ['a', 1136, 1142, 130, 38, 0.18],
-    ['a', 1176, 1420, 105, 32, -0.22], ['b', 716, 1272, 60, 16, 0.3],
-  ] as const).map(([id, cx, cy, rx, ry, speed], i) => {
+    ['a', 716, 1102, 80, 18, 0.25, 0], ['b', 886, 1114, 95, 24, -0.2, 0], ['a', 1136, 1142, 130, 38, 0.18, 0],
+    ['a', 1176, 1420, 105, 32, -0.22, 0], ['b', 716, 1272, 60, 16, 0.3, 0],
+    ['b', 590, 1160, 70, 20, 0.28, 1], ['a', 1010, 1196, 110, 26, -0.24, 1], ['b', 830, 1206, 80, 20, 0.2, 1],
+    ['a', 960, 786, 70, 14, 0.18, 1], ['b', 1080, 864, 50, 12, -0.22, 1], ['a', 560, 1228, 56, 14, -0.3, 1],
+  ] as const).map(([id, cx, cy, rx, ry, speed, extra], i) => {
     const mesh = sprite(id, true);
     put(mesh, cx, cy, 3);
-    return { mesh, id, cx, cy, rx, ry, speed, phase: i * 1.7, flee: new THREE.Vector2(), prev: new THREE.Vector2(NaN, NaN), yaw: 0 };
+    mesh.visible = !extra;
+    return {
+      mesh, id, cx, cy, rx, ry, speed, phase: i * 1.7, flee: new THREE.Vector2(), prev: new THREE.Vector2(NaN, NaN), yaw: 0,
+      extra: !!extra, delay: (i - 5) * 0.9, vis: extra ? 0 : 1, // shown (0..1) as an extra
+      away: 0, rise: 1, hooked: false, // caught: hidden for a while, then rises again
+      mat: mesh.material as THREE.ShaderMaterial,
+    };
   });
+  type Koi = (typeof school)[number];
   const koiAt = (f: (typeof school)[number]) => {
     const a = f.phase + time.value * f.speed;
     const w = 1 + 0.22 * Math.sin(a * 2.3 + f.phase), v = 1 + 0.18 * Math.cos(a * 1.7 + f.phase); // wandering loops, not circles
@@ -238,7 +259,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.renderOrder = order; mesh.frustumCulled = false;
     scene.add(mesh);
-    return (pts: THREE.Vector3[], w: (s: number) => number) => {
+    return Object.assign((pts: THREE.Vector3[], w: (s: number) => number) => {
       const pos = geo.attributes.position as THREE.BufferAttribute;
       pts.forEach((p, i) => {
         const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
@@ -247,7 +268,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
         pos.setXYZ(i * 2 + 1, p.x + (ty / l) * half, p.y - (tx / l) * half, 0);
       });
       pos.needsUpdate = true;
-    };
+    }, { mesh });
   }
   const ribbonVS = 'attribute float aSide, aS; varying float vSide, vS; void main() { vSide = aSide; vS = aS; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
   const drawRod = ribbon(ROD_N, keep(new THREE.ShaderMaterial({
@@ -273,7 +294,11 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   // Casting: every CAST seconds the fisherman lifts the rod back, whips it forward and lets it settle.
   const CAST = 16, smooth = (x: number) => x * x * (3 - 2 * x);
   const castAngle = (c: number) => c < 0.8 ? 0.14 * smooth(c / 0.8) : c < 1.1 ? 0.14 - 0.24 * smooth((c - 0.8) / 0.3) : c < 2.6 ? -0.1 * (1 - smooth((c - 1.1) / 1.5)) : 0;
-  let castClock = 6; // the first cast comes a few seconds after the scene opens
+  // Within a cycle: the float leaves the tip at REL, lands FLY later, rides the swell, is reeled in from REEL and is
+  // back at the tip at REST.
+  const REL = 0.95, FLY = 1.1, REEL = 11, REST = 13.2;
+  const reelLift = (c: number) => (c >= REEL && c < REST ? 0.07 * Math.sin((Math.PI * (c - REEL)) / (REST - REEL)) : 0);
+  let castClock = REST; // the first cast comes a few seconds after the scene opens
   const flex = { b: 0, v: 0, th: 0, thv: 0 }, pend = { a: 0, v: 0 };
   /** Rod pose for this frame: swing th (radians, + = back toward him), bend (tip lags or dips), on a pivot that rides the boat. */
   function poseRod(th: number, bend: number, bob: number, rock: number) {
@@ -307,6 +332,91 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   const stoneGlow = put(glow('#FFC27A', 80, 6), STONE_LANTERN.x, STONE_LANTERN.y, 6);
   const sunGlow = put(glow('#FFB48A', 520, 1), SUN.x, SUN.y, 1);
   let floatMode: 'cycle' | 'wait' | 'caught' = 'cycle', caughtAt = -9;
+
+  // --- the cast line and its float ------------------------------------------------------------------------
+  const lerp = THREE.MathUtils.lerp;
+  const bobber = new THREE.Mesh(keep(new THREE.PlaneGeometry(10, 15)), keep(new THREE.MeshBasicMaterial({ map: floatTex, transparent: true, depthTest: false, depthWrite: false })));
+  bobber.renderOrder = 4.4; bobber.visible = false; scene.add(bobber);
+  const CAST_N = 24;
+  const drawCast = ribbon(CAST_N, drawLine.mesh.material as THREE.Material, 4.6);
+  const castPts = Array.from({ length: CAST_N }, () => new THREE.Vector3());
+  /** The float this frame (painting px; s = its scale) and the end of the cast line, if one is out. */
+  const flt = { x: 0, y: 0, s: 1, v: false };
+  const floatScale = (y: number) => 1 + depth(y); // a little larger than true size, so it reads on a phone
+  /** Draws the line from the rod tip to (x, y), sagging by sag × its length. */
+  function castLine(x: number, y: number, sag: number) {
+    const ax = tip.x, ay = tip.y, bx = x, by = -y, len = Math.hypot(bx - ax, by - ay);
+    const mx = (ax + bx) / 2, my = (ay + by) / 2 - len * sag * 2;
+    castPts.forEach((p, i) => {
+      const u = i / (CAST_N - 1), a = (1 - u) * (1 - u), b = 2 * (1 - u) * u, c = u * u;
+      p.set(a * ax + b * mx + c * bx, a * ay + b * my + c * by, 0);
+    });
+    drawCast(castPts, () => 1.3);
+    drawCast.mesh.visible = true;
+  }
+
+  // --- fishing while a scan runs: tap a koi, the fisherman casts to it, hooks it and swings it into the net -----
+  interface Hook { f: Koi; t: number; from: { x: number; y: number } | null; at: { x: number; y: number }; aim: number; splashT: number }
+  let hook: Hook | null = null, busy = false, busyFor = 0, fished = false, hintT = 0, wakeT = 0, nibUp = false;
+  const ROD_A0 = Math.atan2(ROD[0][1] - ROD_TIP.y, ROD_TIP.x - ROD[0][0]);
+  const koiSize = (f: Koi, y: number) => depth(y) / depth(LAYOUT.sprites[f.id].y);
+  function startHook(f: Koi) {
+    const p = koiAt(f);
+    // the rod leans toward the koi, as far as a seated fisherman can
+    const aim = Math.max(-0.3, Math.min(0.08, 0.3 * (Math.atan2(ROD[0][1] - p.y, p.x - ROD[0][0]) - ROD_A0)));
+    hook = { f, t: 0, from: flt.v ? { x: flt.x, y: flt.y } : null, at: p, aim, splashT: 0 };
+    fished = true;
+  }
+  /** The rod's swing and bend while catching: wind up, whip toward the koi, strain while it fights, lift it out, settle. */
+  function hookRod(h: Hook) {
+    const t = h.t;
+    if (t < 0.3) return { th: 0.12 * smooth(t / 0.3), bend: 0 };
+    if (t < 0.5) return { th: 0.12 + (h.aim - 0.12) * smooth((t - 0.3) / 0.2), bend: 0 };
+    if (t < 1.8) { const k = t < 0.9 ? 0 : Math.min(1, (t - 0.9) / 0.15); return { th: h.aim + k * Math.sin(t * 17) * 0.035, bend: k * (-0.18 + Math.sin(t * 23) * 0.04) }; }
+    if (t < 2.9) { const k = (t - 1.8) / 1.1; return { th: h.aim + (0.16 - h.aim) * smooth(k), bend: -0.2 * (1 - k) }; }
+    return { th: 0.16 * (1 - smooth(Math.min(1, (t - 2.9) / 0.9))), bend: 0 };
+  }
+  /** Places the float, the koi and the line for this moment of the catch; ends the catch when it has settled. */
+  function updateHook(h: Hook, dt: number) {
+    const t = (h.t += dt), f = h.f, m = f.mesh;
+    if (t < 0.4) { // still winding up: the float waits where it was
+      if (h.from) { Object.assign(flt, { x: h.from.x, y: h.from.y, s: floatScale(h.from.y), v: true }); castLine(flt.x, flt.y - 11 * flt.s, 0.1); }
+      else flt.v = false;
+      return;
+    }
+    if (t < 0.9) { // the float flies to the koi (still swimming)
+      const k = (t - 0.4) / 0.5, p = koiAt(f), s0 = h.from ?? { x: tip.x, y: -tip.y };
+      flt.x = lerp(s0.x, p.x, k); flt.y = lerp(s0.y, p.y, k) - Math.sin(k * Math.PI) * (h.from ? 45 : 70);
+      flt.s = lerp(h.from ? floatScale(h.from.y) : 1.3, floatScale(p.y), k); flt.v = true;
+      castLine(flt.x, flt.y - 11 * flt.s, 0.04);
+      return;
+    }
+    flt.v = false;
+    if (!f.hooked) { // hooked: it stops where it was and fights
+      f.hooked = true; h.at = koiAt(f);
+      ripple(h.at.x, h.at.y, 0.8); splash(h.at.x, h.at.y, 10, 0.35, 1.1);
+    }
+    const sz = koiSize(f, h.at.y);
+    let x = h.at.x, y = h.at.y;
+    if (t < 1.8) {
+      x += Math.sin(t * 26) * 4 * depth(y); y += Math.cos(t * 19) * 1.5;
+      if ((h.splashT -= dt) < 0) { h.splashT = 0.16; splash(x, y, 3, 0.25, 0.8); }
+      face(m, Math.cos(f.yaw), Math.sin(f.yaw) * 0.45, sz);
+      m.rotation.z += Math.sin(t * 20) * 0.3;
+    } else if (t < 2.9) { // lifted out and swung over into the net
+      const k = (t - 1.8) / 1.1, e = smooth(k);
+      if (k < 0.05 && h.splashT > -1) { h.splashT = -9; ripple(x, y, 1); splash(x, y, 14, 0.4, 1.4); }
+      x = lerp(h.at.x, NET.x, e); y = lerp(h.at.y, NET.y, e) - Math.sin(e * Math.PI) * 170;
+      face(m, NET.x - h.at.x || 1, NET.y - h.at.y - Math.cos(e * Math.PI) * Math.PI * 170, lerp(sz, koiSize(f, NET.y), e));
+      m.rotation.z += Math.sin(t * 14) * 0.35;
+    } else if (m.visible && f.hooked) { // in the net: water jumps out, a few petals fly up
+      f.hooked = false; f.away = 3.5; m.visible = false;
+      splash(NET.x, NET.y, 14, 0.5, 1.2); ripple(NET.x, NET.y + 8, 0.9);
+      splash(NET.x, NET.y - 10, 16, 0.6, 1.6, PETAL, 0.25);
+    }
+    if (t < 2.9) { m.position.set(x, -y, 0); m.renderOrder = 8; castLine(x, y, 0); }
+    if (t >= 3.8) { hook = null; m.renderOrder = 3; castClock = Math.floor(castClock / CAST) * CAST + REST; }
+  }
 
   // --- light on the water: sparkles in the sun's path --------------------------------------------------
   const GLINTS = 70;
@@ -354,33 +464,37 @@ export function createWorld(canvas: HTMLCanvasElement): World {
 
   // --- splash drops: one pool of points (cards, leaps, overflowing jars) -------------------------------
   const DROPS = 240;
-  const dropPos = new Float32Array(DROPS * 3), drop = Array.from({ length: DROPS }, () => ({ life: 0, x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, s: 1 }));
+  const dropPos = new Float32Array(DROPS * 3), dropCol = new Float32Array(DROPS * 3), drop = Array.from({ length: DROPS }, () => ({ life: 0, x: 0, y: 0, h: 0, vx: 0, vy: 0, vh: 0, s: 1, g: 1 }));
   const dropGeo = keep(new THREE.BufferGeometry());
   dropGeo.setAttribute('position', new THREE.BufferAttribute(dropPos, 3));
-  const dropMat = keep(new THREE.PointsMaterial({ color: FOAM, map: dotTex, size: 3, sizeAttenuation: false, transparent: true, alphaTest: 0.3, depthTest: false, depthWrite: false }));
+  dropGeo.setAttribute('color', new THREE.BufferAttribute(dropCol, 3));
+  const dropMat = keep(new THREE.PointsMaterial({ vertexColors: true, map: dotTex, size: 3, sizeAttenuation: false, transparent: true, alphaTest: 0.3, depthTest: false, depthWrite: false }));
   const drops = new THREE.Points(dropGeo, dropMat);
   drops.renderOrder = 7; drops.frustumCulled = false; scene.add(drops);
   let nextDrop = 0;
-  /** n drops from (x, y) on the water (or a jar's mouth), thrown out and up; speed and up in "boat lengths". */
-  function splash(x: number, y: number, n: number, speed: number, up: number) {
+  /** n drops from (x, y) on the water (or a jar's mouth), thrown out and up; speed and up in "boat lengths".
+   *  Petals: another colour, falling slower (g = share of gravity). */
+  function splash(x: number, y: number, n: number, speed: number, up: number, color = FOAM_C, g = 1) {
     if (reduced) return;
     const s = depth(y);
     for (let i = 0; i < n; i++) {
-      const d = drop[nextDrop]; nextDrop = (nextDrop + 1) % DROPS;
+      const j = nextDrop, d = drop[j]; nextDrop = (nextDrop + 1) % DROPS;
       const a = Math.random() * Math.PI * 2, v = speed * (0.4 + Math.random() * 0.8) * 170 * s;
-      Object.assign(d, { life: 1.6, x, y, h: 0, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.3, vh: up * (0.5 + Math.random() * 0.7) * 170 * s, s });
+      Object.assign(d, { life: g < 1 ? 2.6 : 1.6, x, y, h: 0, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.3, vh: up * (0.5 + Math.random() * 0.7) * 170 * s, s, g });
+      color.toArray(dropCol, j * 3);
     }
   }
   function updateDrops(dt: number) {
     drop.forEach((d, j) => {
       if (d.life > 0) {
-        d.life -= dt; d.vh -= 940 * d.s * dt;
+        d.life -= dt; d.vh -= 940 * d.s * d.g * dt;
         d.x += d.vx * dt; d.y += d.vy * dt; d.h += d.vh * dt;
         if (d.h < 0 || d.life <= 0) d.life = 0;
       }
       dropPos.set(d.life > 0 ? [d.x, -(d.y - d.h), 0] : [-9999, 0, 0], j * 3);
     });
     dropGeo.attributes.position.needsUpdate = true;
+    dropGeo.attributes.color.needsUpdate = true;
   }
 
   // --- petals drifting down ----------------------------------------------------------------------------
@@ -553,6 +667,16 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     const r = canvas.getBoundingClientRect();
     const x = view.cx - view.vw / 2 + ((e.clientX - r.left) / r.width) * view.vw, y = view.cy - view.vh / 2 + ((e.clientY - r.top) / r.height) * view.vh;
     if (y < HORIZON) return;
+    if (busy && !reduced && !hook) { // scanning: a tap on (or near) a koi catches it
+      const reach = 30 * view.vw / Math.max(1, r.width);
+      let best: Koi | null = null, bd = Infinity;
+      for (const f of school) {
+        if (!f.mesh.visible || f.away > 0 || f.rise < 0.6 || f.vis < 0.6) continue;
+        const p = koiAt(f), d = Math.hypot(p.x - x, (p.y - y) * 1.3);
+        if (d < reach + 40 * depth(p.y) && d < bd) { best = f; bd = d; }
+      }
+      if (best) return startHook(best);
+    }
     ripple(x, y, 1);
     for (const f of school) {
       const p = koiAt(f), away = new THREE.Vector2(p.x - x, p.y - y), d = away.length();
@@ -594,26 +718,64 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     paintMat.uniforms.uBob.value = Math.sin(t * 1.1) * 2.2; // the boat rides the swell
     paintMat.uniforms.uRock.value = Math.sin(t * 0.9) * 0.004;
 
-    // Rod: casts in a cycle (held while the AI is asked), flexes as it swings; nibbles and a strike bend it down.
+    // Rod: casts in a cycle, flexes as it swings; nibbles and a strike bend it down. While asking, the cycle only
+    // finishes its cast (the float stays out); while scanning it ends reeled in, leaving the line free to catch koi.
     const since = t - caughtAt, nib = Math.max(0, Math.sin(t * (floatMode === 'wait' ? 4.4 : 2.6))) ** 12;
-    if (!reduced && floatMode === 'cycle') castClock += dt;
-    let th = reduced ? 0 : castAngle(castClock % CAST) + Math.sin(t * 0.7) * 0.012 + Math.sin(t * 1.9) * 0.004;
+    let c = castClock % CAST;
+    const prevC = c, caught = hook ? hookRod(hook) : null;
+    if (!reduced && !hook && (floatMode === 'cycle' ? !(busy && c >= REST) : c < REL + FLY + 0.55)) { castClock += dt; c = castClock % CAST; }
+    let th = reduced ? 0 : (caught ? caught.th : castAngle(c) + reelLift(c)) + Math.sin(t * 0.7) * 0.012 + Math.sin(t * 1.9) * 0.004;
     if (floatMode === 'caught' && since < 4) th += 0.16 * Math.min(1, since / 0.3) * Math.exp(-Math.max(0, since - 1.2) * 1.4); // the strike
     if (dt > 0) { // the tip lags behind the swing, then overshoots: a spring driven by the swing's acceleration
       const thv = (th - flex.th) / dt, tha = Math.max(-40, Math.min(40, (thv - flex.thv) / dt));
       flex.th = th; flex.thv = thv;
       flex.v += (-140 * flex.b - 10 * flex.v - 1.2 * tha) * dt; flex.b += flex.v * dt;
     }
-    let bend = flex.b - nib * (floatMode === 'wait' ? 0.06 : 0.02);
+    let bend = flex.b - nib * (floatMode === 'wait' ? 0.06 : 0.02) + (caught ? caught.bend : 0);
     if (floatMode === 'caught' && since < 4) bend += (-0.22 + Math.sin(since * 21) * 0.04) * Math.min(1, since / 0.3) * Math.exp(-Math.max(0, since - 1.2) * 1.4);
     poseRod(th, bend, paintMat.uniforms.uBob.value, paintMat.uniforms.uRock.value);
+    // The float: flies from the tip to mid-lake, rides the swell (nibbles dip it, a bite pulls it under), is reeled back.
+    drawCast.mesh.visible = false;
+    bobber.rotation.z = 0;
+    if (hook) updateHook(hook, dt);
+    else {
+      flt.v = false;
+      const tx = tip.x, ty = -tip.y;
+      if (c >= REL && c < REL + FLY) {
+        const k = (c - REL) / FLY;
+        Object.assign(flt, { x: lerp(tx, LAND.x, k), y: lerp(ty, LAND.y, k) - Math.sin(k * Math.PI) * 80, s: lerp(1.3, floatScale(LAND.y), k), v: true });
+        castLine(flt.x, flt.y - 11 * flt.s, 0.04);
+      } else if (c >= REL + FLY && c < REEL) {
+        if (prevC < REL + FLY && prevC >= REL) { ripple(LAND.x, LAND.y, 0.7); splash(LAND.x, LAND.y, 6, 0.25, 0.8); }
+        const bite = floatMode === 'caught' && since < 1.4;
+        if (floatMode === 'wait' && nib > 0.5 !== nibUp) { nibUp = !nibUp; if (nibUp) ripple(LAND.x, LAND.y, 0.3); }
+        Object.assign(flt, { x: LAND.x, y: LAND.y + Math.sin(t * 2.2) * 0.8 + nib * (floatMode === 'wait' ? 4 : 1.2) + (bite ? 8 : 0), s: floatScale(LAND.y), v: !bite || since < 0.12 });
+        castLine(flt.x, flt.y - (flt.v ? 11 * flt.s : 0), bite ? 0 : 0.14);
+        bobber.rotation.z = Math.sin(t * 1.7) * 0.12;
+      } else if (c >= REEL && c < REST) {
+        const k = (c - REEL) / (REST - REEL);
+        if (k < 0.6) {
+          const e = smooth(k / 0.6);
+          flt.x = lerp(LAND.x, NEAR.x, e); flt.y = lerp(LAND.y, NEAR.y, e); flt.s = floatScale(flt.y);
+          if (t - wakeT > 0.3) { wakeT = t; ripple(flt.x, flt.y, 0.25); }
+        } else {
+          const e = (k - 0.6) / 0.4;
+          flt.x = lerp(NEAR.x, tx, e); flt.y = lerp(NEAR.y, ty, e) - Math.sin(e * Math.PI) * 40; flt.s = lerp(floatScale(NEAR.y), 1.3, e);
+        }
+        flt.v = true;
+        castLine(flt.x, flt.y - 11 * flt.s, 0.06);
+      }
+    }
+    bobber.visible = flt.v;
+    if (flt.v) { bobber.position.set(flt.x, -(flt.y - 4 * flt.s), 0); bobber.scale.setScalar(flt.s); }
     // Lantern: a pendulum hanging from the moving tip, nudged by the breeze; it dips when tugged.
     if (Number.isNaN(tipVel.x)) tipVel.set(0, 0);
     const vx = dt > 0 ? (tip.x - lanternPivot.position.x) / dt : 0, ax = dt > 0 ? Math.max(-3000, Math.min(3000, (vx - tipVel.x) / dt)) : 0;
     tipVel.set(vx, 0);
     lanternPivot.position.copy(tip);
     const breeze = reduced ? 0 : Math.sin(t * 1.3) * 0.35 + Math.sin(t * 0.37) * 0.2 + nib * (floatMode === 'wait' ? 6 : 1.5);
-    pend.v += (-77 * Math.sin(pend.a) - 1.6 * pend.v - ax / 60 + breeze) * dt; pend.a += pend.v * dt;
+    pend.v += (-77 * Math.sin(pend.a) - 1.6 * pend.v - ax / 80 + breeze) * dt; pend.a += pend.v * dt;
+    if (Math.abs(pend.a) > 0.7) { pend.a = Math.sign(pend.a) * 0.7; pend.v *= -0.3; } // a hard whip swings it, never over the tip
     lanternPivot.rotation.z = pend.a;
     const dip = nib * (floatMode === 'wait' ? 3 : 1) + (floatMode === 'caught' && since < 3 ? 14 * Math.exp(-since * 3) : 0);
     lantern.position.y = -(L.y - ROD_TIP.y) - dip; // the cord stretches, the rod tip stays on the rod
@@ -624,7 +786,15 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     (stoneGlow.material as THREE.MeshBasicMaterial).opacity = 0.5 * (flick + Math.sin(t * 5.1 + 1) * 0.05);
     (sunGlow.material as THREE.MeshBasicMaterial).opacity = 0.16 + Math.sin(t * 0.4) * 0.04;
 
+    if (busy) busyFor += dt;
     school.forEach((f) => {
+      if (f.extra) f.vis = Math.min(1, Math.max(0, f.vis + ((busy && busyFor > f.delay) || f.hooked ? 1 : -1) * dt / 1.4));
+      if (f.away > 0) { f.away -= dt; f.rise = 0; } else f.rise = Math.min(1, f.rise + dt / 1.2); // caught: back after a while, rising from the deep
+      f.mat.uniforms.uAmp.value = f.hooked ? 12 : 5;
+      if (f.hooked) return;
+      const o = f.away > 0 ? 0 : f.vis * f.rise;
+      f.mesh.visible = o > 0.01;
+      f.mat.uniforms.uOpacity.value = o;
       f.flee.multiplyScalar(0.985);
       const { x, y } = koiAt(f);
       const dx = x - f.prev.x, dy = y - f.prev.y;
@@ -634,8 +804,15 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       }
       f.prev.set(x, y);
       f.mesh.position.set(x, -y, 0);
-      face(f.mesh, Math.cos(f.yaw), Math.sin(f.yaw) * 0.45, depth(y) / depth(LAYOUT.sprites[f.id].y));
+      face(f.mesh, Math.cos(f.yaw), Math.sin(f.yaw) * 0.45, koiSize(f, y) * (0.75 + 0.25 * f.rise));
     });
+    // Nobody has tried yet: now and then a ring opens around a koi in view, as a hint.
+    if (busy && !hook && !fished && !reduced && (hintT += dt) > 6) {
+      hintT = 3;
+      const near = school.filter((f) => f.mesh.visible && f.vis > 0.9).map(koiAt).filter((p) => Math.abs(p.x - view.cx) < view.vw * 0.42 && p.y > view.cy - view.vh * 0.3 && p.y < view.cy + view.vh * 0.22);
+      const p = near[Math.floor(Math.random() * near.length)];
+      if (p) ripple(p.x, p.y, 0.45);
+    }
 
     updateCatches(dt);
     updateLeaps(dt);
@@ -674,17 +851,26 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       if (mode === floatMode) return;
       floatMode = mode;
       const c = castClock % CAST;
-      if (mode !== 'cycle' && c < 2.6) castClock += 2.6 - c; // asking: the rod is held still, not mid-cast
+      if (mode !== 'cycle' && c >= REEL) castClock += CAST - c; // asking: cast the float out now, and leave it there
       if (mode === 'caught') {
         caughtAt = time.value;
-        const below = { x: 930, y: 1016 }; // open water just off the bow
-        ripple(below.x, below.y, 1);
-        if (!reduced) setTimeout(() => jump(below, { x: NET.x, y: NET.y + 6 }, 0.7, 90), 350);
+        ripple(LAND.x, LAND.y, 1); // the koi bites where the float is (or is just landing)
+        if (!reduced) setTimeout(() => jump(LAND, { x: NET.x, y: NET.y + 6 }, 0.7, 120), 350);
       }
     },
     setActive(on) { active = on; if (on) { last = fpsT = performance.now(); frames = 0; } },
-    setBusy(on) { ratioCap = on ? 1.5 : MAX_RATIO; setRatio(); }, // scanning: the AI shares the phone's CPU
-    stats: () => ({ fps: Math.round(fps), triangles: renderer.info.render.triangles, calls: renderer.info.render.calls }),
+    setBusy(on) { // scanning: the AI shares the phone's CPU; more koi come up, and they can be caught
+      if (on && !busy) { busyFor = 0; fished = false; hintT = 0; }
+      busy = on;
+      ratioCap = on ? 1.5 : MAX_RATIO; setRatio();
+    },
+    stats: () => ({
+      fps: Math.round(fps), triangles: renderer.info.render.triangles, calls: renderer.info.render.calls,
+      koi: school.filter((f) => f.mesh.visible && !f.hooked).map((f) => {
+        const p = koiAt(f);
+        return [((p.x - view.cx) / view.vw + 0.5) * canvas.clientWidth, ((p.y - view.cy) / view.vh + 0.5) * canvas.clientHeight] as [number, number];
+      }),
+    }),
     dispose() {
       cancelAnimationFrame(raf); ro.disconnect(); clearTimeout(resizeT);
       canvas.removeEventListener('pointerdown', onDown); removeEventListener('pointermove', onMove);

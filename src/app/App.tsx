@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { CatIcon, Frame, Sprig } from './Ornaments';
-import { Stage, stageCatch, type StageStation } from './Stage';
+import { Stage, stageCatch, stageLive, type StageStation } from './Stage';
 import { Ask, AskBar } from './Ask';
 import { Sort } from './Sort';
 import { WelcomeArt } from './WelcomeArt';
@@ -17,13 +17,16 @@ const BACK_LABEL: Partial<Record<Screen, string>> = { ask: 'Sonuçlara dön', re
 
 // Which part of the 3D lake each screen shows, and how tall the lake band is.
 const STATION: Record<Screen, StageStation> = {
-  welcome: 'wide', scan: 'net', sort: 'baskets', sorted: 'sky', summary: 'sky', ask: 'float', review: 'off', detail: 'off', collection: 'off',
+  welcome: 'wide', scan: 'net', sort: 'baskets', sorted: 'wide', summary: 'wide', ask: 'float', review: 'off', detail: 'off', collection: 'off',
 };
 // Frame color per screen: neighbouring screens differ, so each transition reads as a new page.
 const FRAME: Record<Screen, string> = {
   welcome: 'var(--ai)', scan: 'var(--shu)', sort: 'var(--moss)', sorted: 'var(--moss)', summary: 'var(--sumi)', ask: 'var(--ai)', review: 'var(--moss)', detail: 'var(--shu)', collection: 'var(--ai)',
 };
 const STAGE_H: Record<StageStation, string> = { wide: '62svh', net: '100svh', baskets: '50svh', float: '44svh', sky: '30svh', off: '0px' };
+// Results: the whole painting, uncropped (its height is 1.159 × its width).
+const FULL_H = 'calc(min(100vw, 480px) * 1.159)';
+const stageHeight = (s: Screen) => (s === 'summary' || s === 'sorted' ? FULL_H : STAGE_H[STATION[s]]);
 
 export function App() {
   const [screen, setScreen] = useState<Screen | null>(null);
@@ -70,7 +73,7 @@ export function App() {
 
   if (!screen) return null;
   return (
-    <main class="screen" style={{ '--stage-h': STAGE_H[STATION[screen]], '--frame': FRAME[screen] }}>
+    <main class="screen" style={{ '--stage-h': stageHeight(screen), '--frame': FRAME[screen] }}>
       <Stage station={STATION[screen]} busy={screen === 'scan'} />
       <Frame />
       {toast && <p class="toast" role="status">{toast}</p>}
@@ -186,6 +189,7 @@ function Scan({ files, onDone }: { files: File[] | null; onDone: () => void }) {
           <span style={{ width: `${pct * 100}%` }} />
         </div>
         <p class="meta">{status}</p>
+        {!done && !error && stageLive() && <p class="hint">Beklerken bir koiye dokun</p>}
         {error ? (
           <>
             <p class="note">Tarama durdu: {error}</p>

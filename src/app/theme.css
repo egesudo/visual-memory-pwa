@@ -265,6 +265,7 @@ button.sort-head { cursor: pointer; }
 .scan-card .bar { height: 6px; margin: 0 0 10px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--kincha) 22%, var(--paper)); }
 .scan-card .bar span { background: currentColor; border-radius: 3px; }
 .scan-card .meta { margin: 0; font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
+.scan-card .hint { margin: 8px 0 0; font-size: 12px; text-align: center; color: var(--sumi); opacity: .7; }
 .scan-card .primary, .scan-card .note { margin-top: 14px; }
 
 /* Summary: a category card opens the collection at that category */

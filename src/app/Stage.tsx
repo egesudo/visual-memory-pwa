@@ -10,6 +10,8 @@ export const stageCatch = (thumb: Blob | undefined, cat: Category | null) => liv
 /** Without a 3D world (no WebGL yet or at all) the landing fires at once, so counts still fill. */
 export const stageLeap = (cat: Category, thumb: Blob | undefined, onLand: () => void) => (live ? live.leap(cat, thumb, onLand) : onLand());
 export const stageOverflow = () => live?.overflow();
+/** A live, moving lake is on screen (WebGL works and motion is not reduced): its koi can be tapped. */
+export const stageLive = () => !!live && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const stageFloat = (mode: 'cycle' | 'wait' | 'caught') => live?.setFloatMode(mode);
 
 const hasWebGL = (() => {

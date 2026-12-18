@@ -1,5 +1,5 @@
 // Scene lab: the painted lake at each screen's framing, with its moments on demand.
-// ?station=wide|net|baskets|float|sky&demo=catch|leap|wait|caught (used by the screenshot script).
+// ?station=wide|net|baskets|float|sky&demo=catch|leap|wait|caught|fish (used by the screenshot script).
 import '@fontsource/zen-kaku-gothic-new/latin-400.css';
 import { createWorld, type Station } from './three/world';
 
@@ -60,3 +60,6 @@ if (q.get('demo') === 'leap') {
 }
 if (q.get('demo') === 'wait' || q.get('demo') === 'caught') world.setFloatMode('wait');
 if (q.get('demo') === 'caught') setTimeout(() => world.setFloatMode('caught'), 2100);
+// ?demo=fish: a scan is running, so more koi come up and can be caught by tapping them.
+if (q.get('demo') === 'fish') world.setBusy(true);
+(window as unknown as { world: typeof world }).world = world; // for the screenshot scripts
