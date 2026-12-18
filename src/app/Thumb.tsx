@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { Fish } from './Lake';
+import { Fish } from './Fish';
 import { CatIcon } from './Ornaments';
 import type { CategoryId } from './data';
 

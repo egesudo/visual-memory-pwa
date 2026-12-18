@@ -38,11 +38,6 @@ p { margin: 0 0 20px; max-width: 34em; }
 .primary:active { transform: translateY(1px); }
 :focus-visible { outline: 2px solid var(--kincha); outline-offset: 3px; }
 
-/* Lake scene */
-.lake { position: relative; container-type: inline-size; padding-top: env(safe-area-inset-top); }
-.lake svg { display: block; width: 100%; height: auto; }
-.bobber { transform-box: fill-box; animation: bob 3.2s ease-in-out infinite; }
-@keyframes bob { 50% { transform: translateY(1.5px); } }
 
 /* Scan + summary numbers */
 .count { font-size: 18px; margin: 0 0 4px; }
@@ -71,7 +66,6 @@ p { margin: 0 0 20px; max-width: 34em; }
 .pond li span { font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: reduce) {
-  .bobber { animation: none; }
   .bar span { transition: none; }
 }
 
@@ -174,8 +168,8 @@ p { margin: 0 0 20px; max-width: 34em; }
 /* Persistent 3D lake stage (stage 2): each screen sets --stage-h; the band glides between heights */
 .screen { position: relative; padding-top: var(--stage-h, 0px); transition: padding-top .7s cubic-bezier(.4, 0, .2, 1); }
 .lake-stage { position: absolute; top: 0; left: 0; right: 0; height: var(--stage-h, 0px); overflow: hidden; transition: height .7s cubic-bezier(.4, 0, .2, 1); }
-.lake-stage canvas, .lake-stage .lake, .lake-stage .lake svg { display: block; width: 100%; height: 100%; touch-action: manipulation; }
-.lake-stage .lake svg { object-fit: cover; }
+.lake-stage canvas, .lake-stage .still { display: block; width: 100%; height: 100%; touch-action: manipulation; }
+.lake-stage .still { object-fit: cover; object-position: 50% 45%; }
 .lake-stage::after { content: ''; position: absolute; inset: auto 0 0; height: 22%; pointer-events: none; background: linear-gradient(transparent, var(--washi)); }
 .lake-stage .paper { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: multiply; opacity: .26;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .55 0 0 0 0 .5 0 0 0 0 .42 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E"); }

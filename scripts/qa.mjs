@@ -93,7 +93,7 @@ for (const [i, [, , html, opt]] of cases.entries()) {
     continue;
   }
   await maker.setViewportSize(i === 13 ? { width: 450, height: 975 } : { width: 600, height: 800 }); // #13: a tall phone screenshot
-  if (html) await maker.setContent(html); else { await maker.goto(base + 'lab.html?style=hybrid&station=wide'); await maker.waitForTimeout(3500); await maker.evaluate(() => document.getElementById('styles').parentElement.remove()); }
+  if (html) await maker.setContent(html); else { await maker.goto(base + 'lab.html?station=sky'); await maker.waitForTimeout(3500); await maker.evaluate(() => document.getElementById('styles').parentElement.remove()); }
   photos.push({ name: `qa-${String(i).padStart(2, '0')}.jpg`, mimeType: 'image/jpeg', buffer: await maker.screenshot({ type: 'jpeg', quality: 85, timeout: 120000 }) });
 }
 await maker.close(); await phone.close();

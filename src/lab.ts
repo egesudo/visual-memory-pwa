@@ -1,31 +1,25 @@
-// Scene lab: compare styles and camera stations of the 3D lake.
-// ?style=hybrid|ukiyoe|clay|sumi&station=wide|net|baskets|float|sky (used by the screenshot script).
+// Scene lab: the painted lake at each screen's framing, with its moments on demand.
+// ?station=wide|net|baskets|float|sky&demo=catch|leap|wait|caught (used by the screenshot script).
 import '@fontsource/zen-kaku-gothic-new/latin-400.css';
 import { createWorld, type Station } from './three/world';
-import { STYLES, type StyleId } from './three/palette';
 
 const world = createWorld(document.getElementById('c') as HTMLCanvasElement);
 const box = document.getElementById('styles')!;
-const paper = document.getElementById('paper')!;
 const STATIONS: Station[] = ['wide', 'net', 'baskets', 'float', 'sky'];
 const q = new URLSearchParams(location.search);
-let style = (q.get('style') as StyleId) in STYLES ? (q.get('style') as StyleId) : 'hybrid';
 let station = STATIONS.includes(q.get('station') as Station) ? (q.get('station') as Station) : 'wide';
 
 function apply() {
-  world.setStyle(style);
   world.setStation(station);
-  paper.style.setProperty('--paper', String(STYLES[style].paper));
-  box.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === style || b.dataset.id === station)));
-  history.replaceState(null, '', `?style=${style}&station=${station}`);
+  box.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === station)));
+  q.set('station', station);
+  history.replaceState(null, '', '?' + q);
 }
 const button = (label: string, id: string, onClick: () => void) => {
   const b = document.createElement('button');
   b.textContent = label; b.dataset.id = id; b.onclick = () => { onClick(); apply(); };
   box.append(b, ' ');
 };
-for (const id of Object.keys(STYLES) as StyleId[]) button(STYLES[id].name, id, () => { style = id; });
-box.append(document.createElement('br'));
 for (const s of STATIONS) button(s, s, () => { station = s; });
 
 const calm = document.getElementById('calm') as HTMLInputElement;

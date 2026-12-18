@@ -1,0 +1,2 @@
+// Written by scripts/make-lake.mjs: sprite places in sprites.png (u, v, w, h) and in base.jpg (x, y = centre).
+export const LAYOUT = {"size":[1374,1592],"atlas":[512,256],"sprites":{"a":{"u":2,"v":2,"w":164,"h":62,"x":704,"y":1083,"head":[1,0]},"b":{"u":168,"v":2,"w":160,"h":58,"x":846,"y":1057,"head":[1,0]},"c":{"u":330,"v":2,"w":160,"h":92,"x":870,"y":1154,"head":[-0.9,-0.43]},"lantern":{"u":2,"v":96,"w":58,"h":74,"x":885,"y":613}}} as const;

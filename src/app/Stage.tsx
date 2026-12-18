@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Lake } from './Lake';
+import painting from '../assets/lake/base.jpg';
 import type { Category, Station, World } from '../three/world';
 
 export type StageStation = Station | 'off';
@@ -17,8 +17,8 @@ const hasWebGL = (() => {
 })();
 
 /**
- * The persistent 3D lake behind the top of every screen. three.js loads lazily, so the
- * first screen paints fast; without WebGL the flat SVG lake is shown instead.
+ * The painted lake behind the top of every screen, brought to life with three.js (loaded lazily, so the
+ * first screen paints fast). Without WebGL the painting is shown still.
  */
 export function Stage({ station, busy = false }: { station: StageStation; busy?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -49,8 +49,8 @@ export function Stage({ station, busy = false }: { station: StageStation; busy?:
   useEffect(apply, [station, busy]);
 
   return (
-    <div class="lake-stage" role="img" aria-label="Sisli bir gölde, ahşap teknesinde olta tutan balıkçı; suda tori kapısı ve koi balıkları">
-      {failed ? <Lake /> : <canvas ref={canvas} />}
+    <div class="lake-stage" role="img" aria-label="Fuji dağı ve batan güneşin önünde bir göl: teknesinde olta tutan balıkçı, sudaki tori kapısı, taş fener, nilüferler ve koi balıkları">
+      {failed ? <img class="still" src={painting} alt="" /> : <canvas ref={canvas} />}
       <div class="paper" />
     </div>
   );

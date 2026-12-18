@@ -1,11 +1,11 @@
-// Screenshots at iPhone size. Usage: node scripts/shots.mjs [url] [style:station,...] [app]
-//   lab shots: node scripts/shots.mjs http://localhost:5173 hybrid:wide,hybrid:net
+// Screenshots at iPhone size. Usage: node scripts/shots.mjs [url] [lake:station:demo:height,...] [app]
+//   lab shots: node scripts/shots.mjs http://localhost:5173 lake:wide,lake:net::844,lake:baskets:leap:422
 //   app shot:  node scripts/shots.mjs http://localhost:5173 - app
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 
 const base = process.argv[2] ?? 'http://localhost:5173';
-const list = process.argv[3] && process.argv[3] !== '-' ? process.argv[3].split(',') : ['hybrid:wide'];
+const list = process.argv[3] && process.argv[3] !== '-' ? process.argv[3].split(',') : ['lake:wide'];
 mkdirSync('shots', { recursive: true });
 const browser = await chromium.launch({ channel: 'msedge', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
@@ -43,7 +43,7 @@ if (process.argv[4] === 'app') {
   for (const item of list) {
     const [style, station = 'wide', demo = '', h = '844'] = item.split(':'); // h: stage height in the app, e.g. 422
     await page.setViewportSize({ width: 390, height: +h });
-    await page.goto(`${base}/lab.html?style=${style}&station=${station}&demo=${demo}`);
+    await page.goto(`${base}/lab.html?station=${station}&demo=${demo}`);
     await page.waitForTimeout(+(process.env.WAIT ?? (demo ? 3300 : 4500))); // WAIT=ms on a slow machine
     if (h !== '844') await page.evaluate(() => { const p = document.getElementById('styles').parentElement; p.style.visibility = 'hidden'; }); // short shots: hide the panel
     const file = `shots/lab-${style}-${station}${demo ? '-' + demo : ''}-${h}.png`;
