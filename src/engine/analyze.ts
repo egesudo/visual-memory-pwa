@@ -15,6 +15,7 @@ const TWIN_SIM = 0.92; // image similarity at which two photos count as near cop
 // Each concept is framed both ways and averaged, so a screenshot is not pulled toward concepts that say "screenshot".
 const TEMPLATES = ['a photo of {}.', 'a phone screenshot showing {}.'];
 const RUN_KEY = 'vm-analyzing';
+const OCR_START = 90000; // the text reader's download and start
 export const LAST_ERROR = 'vm-last-error'; // why the last scan stopped, shown on the summary
 const MAX_TRIES = 2;
 // CLIP ViT-B/32 input: 224 px, normalized with the model's own mean and spread.
@@ -22,6 +23,7 @@ const CLIP_SIZE = 224, MEAN = [0.48145466, 0.4578275, 0.40821073], STD = [0.2686
 
 export interface Progress {
   stage: 'import' | 'models' | 'analyze' | 'done'; done: number; total: number; caught: number; pct?: number;
+  step?: string; // what the preparation is doing right now, shown under the bar
   last?: { thumb: Blob; cat: CategoryId | null }; // the photo just analyzed (drives the 3D catch)
 }
 type OnProgress = (p: Progress) => void;
@@ -93,6 +95,14 @@ async function embedCached(texts: string[], embedTexts: (t: string[]) => Promise
     const c = JSON.parse(localStorage.getItem(LABEL_CACHE) ?? 'null');
     if (c?.key === key) return unpack(c.data, texts.length);
   } catch { /* unreadable cache: recompute */ }
+  // Shipped with the app (scripts/make-labels.mjs): no text model needed to scan. Out of date → computed below.
+  try {
+    const f = await (await fetch(import.meta.env.BASE_URL + 'labels.json')).json();
+    if (f?.key === key) {
+      try { localStorage.setItem(LABEL_CACHE, JSON.stringify(f)); } catch { /* storage full: fine */ }
+      return unpack(f.data, texts.length);
+    }
+  } catch { /* offline or missing: recompute */ }
   // In chunks: each call stays far below the worker's 45 s limit, even on a slow phone.
   const e: Float32Array[] = [];
   for (let i = 0; i < texts.length; i += 32) e.push(...await embedTexts(texts.slice(i, i + 32)));
@@ -231,10 +241,16 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
   if (!ids.length) return on({ stage: 'done', done: 0, total: 0, caught });
 
   const m = await import('./models');
-  on({ stage: 'models', done: 0, total: ids.length, caught, pct: 0 });
-  await m.loadClip((pct) => on({ stage: 'models', done: 0, total: ids.length, caught, pct }));
-  let ocr = await m.getOcr();
+  // Each step says on screen what it is doing and has its own time limit, so a stop names its cause.
+  const prep = (step: string, pct = 0) => on({ stage: 'models', done: 0, total: ids.length, caught, pct, step });
+  prep('Kategoriler hazırlanıyor');
   const L = await labels(m.embedTexts);
+  prep('Metin okuyucu hazırlanıyor', 0.05);
+  // Reading text is a bonus: if the reader cannot start, photos are still sorted by what they show.
+  const startOcr = () => withTimeout(m.getOcr(), OCR_START).catch(() => { m.resetOcr(); return null; });
+  let ocr = await startOcr();
+  prep('Görsel modeli hazırlanıyor', 0.1);
+  await m.loadClip((pct) => prep(pct < 1 ? `Görsel modeli indiriliyor, %${Math.round(pct * 100)}` : 'Görsel modeli açılıyor', 0.1 + 0.9 * pct));
   // Photos analyzed so far (this scan and earlier ones): a near copy of one of them follows the surer decision.
   const seen: { emb: Float32Array; cat: CategoryId | null; sub: string; margin: number }[] = [];
   await db.photos.where('status').equals(1).each((p) => { if (p.emb && typeof p.margin === 'number') seen.push({ emb: p.emb, cat: p.cat ?? null, sub: p.sub ?? '', margin: p.margin }); });
@@ -259,9 +275,10 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
     // peak and iOS closed the app mid-scan.
     const text = await (async () => {
       try { // reading text is a bonus: if it fails, the photo is still sorted by what it shows
+        if (!ocr) return '';
         const { data } = await withTimeout(ocr.recognize(await ocrInput(asBlob(r.work ?? r.thumb))), PHOTO_TIMEOUT);
         return data.confidence >= OCR_MIN_CONFIDENCE ? data.text.replace(/\n{2,}/g, '\n').trim() : '';
-      } catch { m.resetOcr(); ocr = await m.getOcr(); return ''; } finally { t1 = performance.now(); }
+      } catch { m.resetOcr(); ocr = await startOcr(); return ''; } finally { t1 = performance.now(); }
     })();
     let emb: Float32Array;
     try {

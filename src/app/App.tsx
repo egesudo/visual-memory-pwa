@@ -172,7 +172,7 @@ function Scan({ files, onDone }: { files: File[] | null; onDone: () => void }) {
   const pct = { import: 0.1 * part, models: 0.1 + 0.2 * (p.pct ?? 0), analyze: 0.3 + 0.7 * part, done: 1 }[p.stage];
   const status = {
     import: `Fotoğraflar alınıyor, ${fmt(p.done)} / ${fmt(p.total)}`,
-    models: 'Hazırlanıyor',
+    models: p.step ?? 'Hazırlanıyor',
     analyze: `${fmt(p.done)} / ${fmt(p.total)} tarandı`,
     done: `${fmt(p.total)} görsel tarandı`,
   }[p.stage];

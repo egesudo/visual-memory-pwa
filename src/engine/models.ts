@@ -19,7 +19,9 @@ function restart(err: Error) {
   worker = undefined;
 }
 
-function call(op: 'load' | 'image' | 'texts', arg?: Float32Array | string[], onPct?: (pct: number) => void) {
+const LOAD_IDLE = 120000, RUN_LIMIT = 45000;
+
+function call(op: 'load' | 'loadText' | 'image' | 'texts', arg?: Float32Array | string[], onPct?: (pct: number) => void) {
   if (!worker) {
     worker = new Worker(new URL('./clip.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }) => {
@@ -33,17 +35,26 @@ function call(op: 'load' | 'image' | 'texts', arg?: Float32Array | string[], onP
   }
   return new Promise<Float32Array[]>((ok, fail) => {
     const id = ++seq;
-    const t = op === 'load' ? 0 : window.setTimeout(() => restart(new Error('Yapay zekâ yanıt vermedi')), 45000); // stuck: restart, the next photo gets a fresh worker
-    waiting.set(id, { ok: (v) => { clearTimeout(t); ok(v); }, fail: (e) => { clearTimeout(t); fail(e); }, onPct });
+    // Stuck (out of memory, or iOS paused it): restart, so the next try gets a fresh worker. A download may take
+    // long on a slow network, so a load only fails after 2 minutes without any progress.
+    const loading = op === 'load' || op === 'loadText';
+    let t = 0;
+    const arm = () => {
+      clearTimeout(t);
+      t = window.setTimeout(() => restart(new Error(loading ? 'Yapay zekâ modeli 2 dakikadır ilerlemiyor (internet bağlantısı ya da telefon belleği)' : 'Yapay zekâ yanıt vermedi')), loading ? LOAD_IDLE : RUN_LIMIT);
+    };
+    arm();
+    waiting.set(id, { ok: (v) => { clearTimeout(t); ok(v); }, fail: (e) => { clearTimeout(t); fail(e); }, onPct: (p) => { arm(); onPct?.(p); } });
     worker!.postMessage({ id, op, arg }, arg instanceof Float32Array ? [arg.buffer] : []);
   });
 }
 
-/** Loads CLIP once. onPct reports the first download (later visits use the browser cache). */
+/** Loads the picture half of CLIP once. onPct reports the first download (later visits use the browser cache). */
 export const loadClip = (onPct?: (pct: number) => void) => call('load', undefined, onPct);
 /** pixels: CLIP input from clipPixels() in analyze.ts (handed over to the worker, not copied). */
 export const embedImage = async (pixels: Float32Array) => (await call('image', pixels))[0];
-export const embedTexts = (texts: string[]) => call('texts', texts);
+/** Loads the text half on first use (a search, or labels.json out of date), then embeds. */
+export const embedTexts = async (texts: string[]) => { await call('loadText'); return call('texts', texts); };
 
 export const dot = (a: Float32Array, b: Float32Array) => {
   let s = 0;
