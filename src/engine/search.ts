@@ -1,0 +1,52 @@
+// Hybrid search: date filter + keyword (OCR, tags, title) + CLIP meaning match.
+import { db } from './db';
+import { QUERY_EXTRA, VOCAB, type Item } from '../app/data';
+
+const SEM_MIN = 0.24; // tune after real-phone tests
+const KW_WEIGHT = 0.05;
+const STOP = ['fotoğraf', 'göster', 'bul', 'çektiğim', 'kaydettiğim', 'resim', 'görsel', 'olan', 'için'];
+
+const DATE_PHRASES: [RegExp, string, (d: Date) => [Date, Date]][] = [
+  [/geçen ay/, 'Geçen ay', (d) => [new Date(d.getFullYear(), d.getMonth() - 1, 1), new Date(d.getFullYear(), d.getMonth(), 1)]],
+  [/bu ay/, 'Bu ay', (d) => [new Date(d.getFullYear(), d.getMonth(), 1), new Date(+d + 864e5)]],
+  [/geçen hafta/, 'Geçen hafta', (d) => [new Date(+d - 14 * 864e5), new Date(+d - 7 * 864e5)]],
+  [/bu hafta/, 'Bu hafta', (d) => [new Date(+d - 7 * 864e5), new Date(+d + 864e5)]],
+  [/dün/, 'Dün', (d) => [new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1), new Date(d.getFullYear(), d.getMonth(), d.getDate())]],
+  [/bugün/, 'Bugün', (d) => [new Date(d.getFullYear(), d.getMonth(), d.getDate()), new Date(+d + 864e5)]],
+];
+const DICT = [...VOCAB, ...QUERY_EXTRA];
+const stem = (w: string) => w.slice(0, Math.max(3, w.length - 3));
+
+export interface SearchResult { hits: Item[]; what: string[]; when?: string }
+
+export async function searchPhotos(q: string, items: Item[]): Promise<SearchResult> {
+  let text = q.toLocaleLowerCase('tr');
+  let when: { label: string; range: [Date, Date] } | undefined;
+  for (const [re, label, range] of DATE_PHRASES) {
+    if (re.test(text)) { when = { label, range: range(new Date()) }; text = text.replace(re, ' '); }
+  }
+  const words = text.split(/[^\p{L}\d]+/u).filter((w) => w.length >= 3 && !STOP.some((s) => w.startsWith(s)));
+  // Turkish words → English for CLIP ("kahve fotoğrafları" → "a photo of coffee").
+  const matched = DICT.filter(([tr]) => tr.split(' ').every((part) => words.some((w) => w.startsWith(part) || part.startsWith(stem(w)))));
+  const en = matched.map(([, e]) => e);
+
+  const { embedTexts, dot } = await import('./models');
+  const [qe] = await embedTexts([en.length ? `a photo of ${en.join(' ')}` : q]);
+  const embs = new Map<number, Float32Array | undefined>();
+  await db.photos.where('status').equals(1).each((r) => { embs.set(r.id!, r.emb); });
+
+  const hits = items
+    .filter((m) => !when || (new Date(m.date) >= when.range[0] && new Date(m.date) < when.range[1]))
+    .map((m) => {
+      const emb = embs.get(m.id);
+      const sem = emb ? dot(qe, emb) : 0;
+      const hay = `${m.title} ${m.ocr ?? ''} ${m.tags.join(' ')} ${m.sub}`.toLocaleLowerCase('tr');
+      const kw = words.filter((w) => hay.includes(stem(w))).length;
+      return { m, sem, kw, score: sem + KW_WEIGHT * kw };
+    })
+    .filter((h) => h.kw > 0 || h.sem >= SEM_MIN)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 30)
+    .map((h) => h.m);
+  return { hits, what: matched.map(([tr]) => tr), when: when?.label };
+}

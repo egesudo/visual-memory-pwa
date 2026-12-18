@@ -1,0 +1,223 @@
+import { useEffect, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { Fish } from './Lake';
+import { Stage, stageCatch, type StageStation } from './Stage';
+import { Ask, AskBar } from './Ask';
+import { Sort } from './Sort';
+import { Review } from './Review';
+import { Detail } from './Detail';
+import { fmt, pondsOf, SOURCES, total, type Item } from './data';
+import { db, loadItems, pendingCount, saveEdit } from '../engine/db';
+import { analyzeAll, importFiles, type Progress } from '../engine/analyze';
+
+type Screen = 'welcome' | 'scan' | 'sort' | 'summary' | 'ask' | 'review' | 'detail';
+const BACK_LABEL: Partial<Record<Screen, string>> = { ask: 'Sonuçlara dön', review: 'Gözden geçirmeye dön' };
+
+// Which part of the 3D lake each screen shows, and how tall the lake band is.
+const STATION: Record<Screen, StageStation> = {
+  welcome: 'wide', scan: 'net', sort: 'baskets', summary: 'sky', ask: 'float', review: 'off', detail: 'off',
+};
+const STAGE_H: Record<StageStation, string> = { wide: '62svh', net: '56svh', baskets: '50svh', float: '44svh', sky: '30svh', off: '0px' };
+
+export function App() {
+  const [screen, setScreen] = useState<Screen | null>(null);
+  const [files, setFiles] = useState<File[] | null>(null);
+  const [items, setItems] = useState<Item[]>([]);
+  const [pending, setPending] = useState(0);
+  const [query, setQuery] = useState('');
+  const [replay, setReplay] = useState(true); // false: returning to ask results without the wait animation
+  const [openId, setOpenId] = useState(0);
+  const [back, setBack] = useState<Screen>('summary');
+  const [toast, setToast] = useState('');
+
+  const refresh = async () => { setItems(await loadItems()); setPending(await pendingCount()); };
+  useEffect(() => {
+    (async () => { await refresh(); setScreen((await db.photos.count()) ? 'summary' : 'welcome'); })();
+  }, []);
+  useEffect(() => { window.scrollTo(0, 0); }, [screen, openId]);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(''), 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const scan = (f: File[] | null) => { setFiles(f); setScreen('scan'); };
+  const ask = (q: string) => { setQuery(q); setReplay(true); setScreen('ask'); };
+  const open = (id: number) => {
+    if (screen !== 'detail') setBack(screen!);
+    setOpenId(id); setReplay(false); setScreen('detail');
+  };
+  const update = (match: (m: Item) => boolean, patch: (m: Item) => Partial<Item>) => setItems((list) => list.map((m) => {
+    if (!match(m)) return m;
+    const p = patch(m);
+    saveEdit(m.id, p);
+    return { ...m, ...p };
+  }));
+  const clear = async () => {
+    if (!confirm('Uygulamanın oluşturduğu tüm analiz verileri silinsin mi? Galerindeki fotoğraflar silinmez.')) return;
+    await db.delete();
+    location.reload();
+  };
+  const item = items.find((m) => m.id === openId);
+
+  if (!screen) return null;
+  return (
+    <main class="screen" style={{ '--stage-h': STAGE_H[STATION[screen]] }}>
+      <Stage station={STATION[screen]} busy={screen === 'scan'} />
+      {toast && <p class="toast" role="status">{toast}</p>}
+      {screen === 'welcome' && <Welcome onPick={scan} />}
+      {screen === 'scan' && <Scan files={files} onDone={async () => { await refresh(); setScreen('sort'); }} />}
+      {screen === 'sort' && <Sort ponds={pondsOf(items)} onDone={() => setScreen('summary')} />}
+      {screen === 'summary' && (
+        <Summary items={items} pending={pending} onPick={scan} onResume={() => scan(null)}
+          onAsk={ask} onReview={() => setScreen('review')} onClear={clear} />
+      )}
+      {screen === 'ask' && <Ask key={query} query={query} items={items} instant={!replay} onAsk={ask} onOpen={open} onBack={() => setScreen('summary')} />}
+      {screen === 'review' && (
+        <Review items={items} onBack={() => setScreen('summary')} onOpen={open}
+          onToggle={(id) => update((m) => m.id === id, (m) => ({ kept: !m.kept }))}
+          onSetAll={(cat, kept) => update((m) => m.cat === cat, () => ({ kept }))}
+          onSave={(n) => { setToast(`${n} anı koleksiyona eklendi`); setScreen('summary'); }} />
+      )}
+      {screen === 'detail' && item && (
+        <Detail item={item} items={items} backLabel={BACK_LABEL[back] ?? 'Geri'} onBack={() => setScreen(back)}
+          onOpen={open} onUpdate={(p) => update((m) => m.id === item.id, () => p)} />
+      )}
+    </main>
+  );
+}
+
+function Seal() {
+  return <span class="seal" aria-hidden="true">記憶</span>;
+}
+
+/** A button that opens the iPhone photo picker (multi-select). */
+function PickButton({ onPick, class: cls, children }: { onPick: (f: File[]) => void; class: string; children: ComponentChildren }) {
+  return (
+    <label class={`${cls} picker`}>
+      {children}
+      <input type="file" accept="image/*" multiple onChange={(e) => {
+        const f = [...(e.currentTarget.files ?? [])];
+        e.currentTarget.value = '';
+        if (f.length) onPick(f);
+      }} />
+    </label>
+  );
+}
+
+function Welcome({ onPick }: { onPick: (f: File[]) => void }) {
+  return (
+    <>
+      <section class="copy">
+        <Seal />
+        <h1>Ekran görüntülerinde saklı olanı yakala</h1>
+        <p>Kaydettiğin yerleri, etkinlikleri, ders notlarını ve aktiviteleri bulur, kendi göllerine ayırır. Fotoğrafların telefonundan çıkmaz.</p>
+        <PickButton class="primary" onPick={onPick}>Fotoğrafları seç</PickButton>
+        <p class="note">İlk taramada yapay zekâ modeli bir kez indirilir (yaklaşık 150 MB). Wi-Fi önerilir.</p>
+      </section>
+    </>
+  );
+}
+
+function Scan({ files, onDone }: { files: File[] | null; onDone: () => void }) {
+  const [p, setP] = useState<Progress>({ stage: files ? 'import' : 'models', done: 0, total: files?.length ?? 0, caught: 0 });
+  const [error, setError] = useState('');
+  const [run, setRun] = useState(0);
+
+  useEffect(() => {
+    let stopped = false;
+    let lock: { release: () => Promise<void> } | null = null;
+    (async () => {
+      try {
+        lock = await (navigator as any).wakeLock?.request('screen').catch(() => null); // keep the screen awake while scanning
+        // Each analyzed photo also drops into the 3D lake as a card that becomes a koi.
+        const onP = (next: Progress) => { setP(next); if (next.last) stageCatch(next.last.thumb, next.last.cat); };
+        if (files && run === 0) await importFiles(files, onP);
+        await analyzeAll(onP, () => stopped);
+      } catch (e: any) {
+        if (!stopped) setError(e?.message ?? String(e));
+      } finally {
+        lock?.release().catch(() => {});
+      }
+    })();
+    return () => { stopped = true; };
+  }, [run]);
+
+  const done = p.stage === 'done';
+  const pct = p.stage === 'models' ? p.pct ?? 0 : p.total ? p.done / p.total : 1;
+  const status = {
+    import: `Fotoğraflar alınıyor: ${fmt(p.done)} / ${fmt(p.total)}`,
+    models: `Yapay zekâ modeli hazırlanıyor: %${Math.round(pct * 100)}`,
+    analyze: `${fmt(p.total)} görselden ${fmt(p.done)} tanesi tarandı`,
+    done: `${fmt(p.total)} görsel tarandı`,
+  }[p.stage];
+
+  return (
+    <>
+      <section class="copy" aria-live="polite">
+        <p class="count"><strong>{fmt(p.caught)}</strong> anı yakalandı</p>
+        <p class="meta">{status}</p>
+        <div class="bar"><span style={{ width: `${pct * 100}%` }} /></div>
+        {error ? (
+          <>
+            <p class="note">Tarama durdu: {error}</p>
+            <button class="primary" onClick={() => { setError(''); setRun((r) => r + 1); }}>Taramayı yeniden başlat</button>
+          </>
+        ) : done ? (
+          <button class="primary" onClick={onDone}>Sonuçları gör</button>
+        ) : (
+          <p class="note">Uygulama açık kaldıkça tarama sürer. Kapatırsan kaldığı yerden devam eder.</p>
+        )}
+      </section>
+    </>
+  );
+}
+
+interface SummaryProps {
+  items: Item[]; pending: number;
+  onPick: (f: File[]) => void; onResume: () => void; onAsk: (q: string) => void; onReview: () => void; onClear: () => void;
+}
+
+function Summary({ items, pending, onPick, onResume, onAsk, onReview, onClear }: SummaryProps) {
+  const ponds = pondsOf(items).filter((p) => total(p) > 0);
+  const caught = ponds.reduce((s, p) => s + total(p), 0);
+  const sources = SOURCES.map((name) => ({ name, count: items.filter((m) => m.cat && m.source === name).length })).filter((s) => s.count);
+  return (
+    <section class="copy summary">
+      <header class="catch">
+        <Seal />
+        <p class="count"><strong>{fmt(caught)}</strong> anı yakalandı</p>
+        <p class="meta">{fmt(items.length)} görselden ayıklandı</p>
+      </header>
+      {pending > 0 && (
+        <div class="pending">
+          <p>{fmt(pending)} fotoğraf taranmayı bekliyor.</p>
+          <button class="primary" onClick={onResume}>Taramaya devam et</button>
+        </div>
+      )}
+      {sources.length > 0 && (
+        <ul class="sources" aria-label="Kaynaklar">
+          {sources.map((s) => <li>{s.name} <b>{s.count}</b></li>)}
+        </ul>
+      )}
+      {ponds.length ? (
+        <div class="ponds">
+          {ponds.map((c) => (
+            <section class="pond" style={{ '--c': c.color }}>
+              <div class="pond-top"><Fish color={c.color} class="pond-fish" /><span class="hanko">{total(c)}</span></div>
+              <h2>{c.name}</h2>
+              <ul>{c.items.filter((i) => i.count).map((i) => <li>{i.name}<span>{i.count}</span></li>)}</ul>
+            </section>
+          ))}
+        </div>
+      ) : (
+        <p>Bu fotoğraflarda yer, etkinlik, ders ya da aktivite bulunamadı. Başka fotoğraflar ekleyebilir ya da yine de soru sorabilirsin.</p>
+      )}
+      {caught > 0 && <button class="primary" onClick={onReview}>Anıları gözden geçir</button>}
+      <PickButton class="primary secondary" onPick={onPick}>Fotoğraf ekle</PickButton>
+      <p class="note">Sen onaylamadan hiçbir şey koleksiyonuna eklenmez.</p>
+      <button class="skip" onClick={onClear}>Tüm analiz verilerini sil</button>
+      <AskBar onAsk={onAsk} placeholder="Örneğin: geçen ay kahve fotoğrafları" />
+    </section>
+  );
+}

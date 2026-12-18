@@ -1,0 +1,75 @@
+// Category system, label prompts for the AI, and shared UI helpers.
+export type CategoryId = 'places' | 'events' | 'lessons' | 'activities';
+
+/** prompts: English descriptions CLIP compares each photo against. kw: OCR words that nudge the choice. */
+export interface Sub { name: string; prompts: string[]; kw?: RegExp }
+export interface Category { id: CategoryId; name: string; color: string; subs: Sub[] }
+
+export const categories: Category[] = [
+  { id: 'places', name: 'Yerler', color: 'var(--ai)', subs: [
+    { name: 'Kafeler', prompts: ['a photo of a cafe interior', 'a cup of coffee on a cafe table'], kw: /kahve|coffee|latte|espresso/ },
+    { name: 'Restoranlar', prompts: ['a plate of food in a restaurant', 'a restaurant dining table'], kw: /menü|menu|restoran|restaurant|₺/ },
+    { name: 'Barlar', prompts: ['cocktails at a bar', 'a bar counter at night'], kw: /kokteyl|cocktail|bira|beer|happy hour/ },
+    { name: 'Müzeler', prompts: ['a museum gallery hall', 'a historic museum building'], kw: /müze|museum/ },
+    { name: 'Doğa ve manzara', prompts: ['a scenic landscape view', 'a sea view at sunset'] },
+  ] },
+  { id: 'events', name: 'Etkinlikler', color: 'var(--shu)', subs: [
+    { name: 'Konserler', prompts: ['a concert stage with lights', 'a concert poster'], kw: /konser|concert|bilet|ticket|tour/ },
+    { name: 'Sergiler', prompts: ['an art exhibition with paintings on walls', 'an exhibition poster'], kw: /sergi|exhibition/ },
+    { name: 'Tiyatro', prompts: ['a theater stage performance', 'a theater ticket'], kw: /tiyatro|theatre|theater|oyun/ },
+    { name: 'Pazar ve festival', prompts: ['a street market with stalls', 'a festival crowd'], kw: /festival|pazar|market/ },
+  ] },
+  { id: 'lessons', name: 'Dersler', color: 'var(--sumi)', subs: [
+    { name: 'Ders notları', prompts: ['handwritten lecture notes', 'a screenshot of study notes'], kw: /ders|not|lecture|sınav|exam/ },
+    { name: 'Kod', prompts: ['a screenshot of programming code', 'source code in a code editor'], kw: /[{};]|def |function|import |const |print\(/ },
+    { name: 'Slaytlar', prompts: ['a presentation slide', 'a lecture slide with bullet points'] },
+    { name: 'Kitap sayfaları', prompts: ['a page of a printed book', 'a photo of a book page'] },
+  ] },
+  { id: 'activities', name: 'Aktiviteler', color: 'var(--moss)', subs: [
+    { name: 'Spor', prompts: ['people doing sports', 'a gym workout'], kw: /antrenman|workout|maç|match/ },
+    { name: 'Yürüyüş', prompts: ['a hiking trail in a forest', 'a hiking route map'], kw: /km|rota|route|trail/ },
+    { name: 'Seyahat', prompts: ['a travel destination with tourists', 'an airplane or an airport'], kw: /uçuş|flight|otel|hotel|boarding/ },
+    { name: 'Alışveriş', prompts: ['a product photo of shoes or clothes', 'an online shopping app screenshot'], kw: /sepete|indirim|sale|add to cart/ },
+  ] },
+];
+
+/** Photos that are not saved "memories": these win over the categories above. */
+export const OTHER_PROMPTS = [
+  'a selfie of a person', 'a photo of a pet', 'a blurry random photo',
+  'a screenshot of a chat conversation', 'a photo of a receipt', 'a group photo of friends',
+];
+
+/** Turkish words → English CLIP phrases. Used for tags and for translating Turkish questions. */
+export const VOCAB: [tr: string, en: string][] = [
+  ['kahve', 'coffee'], ['kafe', 'cafe'], ['yemek', 'food'], ['restoran', 'restaurant'], ['tatlı', 'dessert'],
+  ['kokteyl', 'cocktail'], ['bira', 'beer'], ['deniz', 'sea'], ['manzara', 'landscape'], ['gün batımı', 'sunset'],
+  ['orman', 'forest'], ['dağ', 'mountain'], ['plaj', 'beach'], ['şehir', 'city street'], ['köprü', 'bridge'],
+  ['cami', 'mosque'], ['müze', 'museum'], ['tablo', 'painting'], ['konser', 'concert'], ['sahne', 'stage'],
+  ['afiş', 'poster'], ['tiyatro', 'theater'], ['pazar', 'market'], ['kod', 'programming code'], ['not', 'handwritten notes'],
+  ['kitap', 'book'], ['slayt', 'presentation slide'], ['ayakkabı', 'shoes'], ['sneaker', 'sneakers'], ['kıyafet', 'clothes'],
+  ['spor', 'sports'], ['yürüyüş', 'hiking'], ['bisiklet', 'bicycle'], ['uçak', 'airplane'], ['araba', 'car'],
+  ['kedi', 'cat'], ['köpek', 'dog'], ['çiçek', 'flowers'], ['harita', 'map'], ['bilet', 'ticket'], ['menü', 'menu'],
+];
+/** Query-only words (not used as tags). */
+export const QUERY_EXTRA: [string, string][] = [
+  ['beyaz', 'white'], ['siyah', 'black'], ['kırmızı', 'red'], ['mavi', 'blue'], ['yeşil', 'green'],
+  ['ekran görüntüsü', 'screenshot'], ['gece', 'night'], ['kar', 'snow'],
+];
+
+export const SOURCES = ['Instagram', 'TikTok', 'Ekran görüntüsü', 'Kamera'];
+
+/** A photo as the screens see it. */
+export interface Item {
+  id: number; title: string; cat: CategoryId | null; sub: string; source: string; date: string;
+  tags: string[]; desc: string; ocr?: string; place?: string; kept: boolean; thumb?: Blob;
+}
+
+/** Category with live counts per sub-category (ponds on the summary and sorting screens). */
+export interface Pond { id: CategoryId; name: string; color: string; items: { name: string; count: number }[] }
+export const pondsOf = (items: Item[]): Pond[] => categories.map((c) => ({
+  id: c.id, name: c.name, color: c.color,
+  items: c.subs.map((s) => ({ name: s.name, count: items.filter((m) => m.cat === c.id && m.sub === s.name).length })),
+}));
+export const total = (p: Pond) => p.items.reduce((s, i) => s + i.count, 0);
+export const fmt = (n: number) => n.toLocaleString('tr-TR');
+export const colorOf = (cat: CategoryId | null) => categories.find((c) => c.id === cat)?.color ?? 'var(--kincha)';
