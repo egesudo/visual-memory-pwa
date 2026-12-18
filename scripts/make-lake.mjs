@@ -19,7 +19,11 @@ const job = {
     { id: 'b', x: 814, y: 1040, w: 152, h: 50, head: [1, 0] },
     { id: 'c', x: 838, y: 1120, w: 152, h: 84, head: [-0.9, -0.43] },
   ],
-  lantern: { x: 904, y: 588, w: 50, h: 66 }, string: { x: 924, y: 568, w: 11, h: 24 },
+  lantern: { x: 904, y: 588, w: 50, h: 66 }, halo: { x: 928, y: 620, r: 64, bottom: 659 }, horizon: 666, string: { x: 924, y: 568, w: 11, h: 24 },
+  // The rod above the fisherman's hands and its fishing line, traced from the painting: taken out so the app can
+  // draw them moving (casting). The reel and the butt below the hands stay painted.
+  rod: [[747, 822], [765, 760], [800, 701], [849, 629], [890, 587], [933, 556], [938, 553]],
+  line: [[752, 826], [771, 763], [802, 702], [850, 629], [890, 598], [927, 562]],
 };
 
 const b = await chromium.launch({ channel: 'msedge' });
@@ -81,19 +85,42 @@ const out = await p.evaluate(async ({ src, job }) => {
     pieces.push({ ...k, match: best });
   }
 
-  // 3. Lantern and its string: each row is bridged between the colours left and right of it (a median of a few
-  // pixels, so the thin fishing line passing close by does not streak across).
-  const side = (x0, y) => [0, 1, 2].map((c) => [0, 2, 4, 6, 8].map((u) => orig.data[at(x0 + u, y) + c]).sort((a, z) => a - z)[2]);
-  const bridge = (r) => {
-    for (let y = r.y; y < r.y + r.h; y++) {
-      const L = side(r.x - 11, y), R = side(r.x + r.w + 2, y);
-      for (let x = r.x; x < r.x + r.w; x++) {
-        const t = (x - r.x + 1) / (r.w + 2), i = at(x, y);
-        for (let c = 0; c < 3; c++) d[i + c] = L[c] * (1 - t) + R[c] * t;
+  // 3. Rod, line, the lantern's cord and the lantern with its halo: filled point by point along the stripe running through it (mountain
+  // ridge, horizon, water streaks): of several slopes, the one whose two clean ends on either side match best.
+  {
+    const m = Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d');
+    m.lineCap = m.lineJoin = 'round'; m.strokeStyle = '#fff';
+    m.lineWidth = 28; m.beginPath(); job.rod.forEach(([x, y], i) => (i ? m.lineTo(x, y) : m.moveTo(x, y))); m.stroke();
+    m.lineWidth = 21; m.beginPath(); job.line.forEach(([x, y], i) => (i ? m.lineTo(x, y) : m.moveTo(x, y))); m.stroke();
+    m.fillStyle = '#fff'; m.fillRect(898, 545, 46, 28); // the tip's ring and the cord's knot
+    m.fillRect(job.string.x - 2, job.string.y, job.string.w + 4, job.string.h + 4);
+    // the lantern with its whole halo (the app draws its own glow, which moves with it), down to the horizon
+    m.save(); m.beginPath(); m.rect(0, 0, W, job.halo.bottom); m.clip();
+    m.beginPath(); m.arc(job.halo.x, job.halo.y, job.halo.r, 0, Math.PI * 2); m.fill(); m.restore();
+    const mk = m.getImageData(0, 0, W, H).data, hole = (x, y) => mk[at(Math.round(x), Math.round(y)) + 3] > 0; // slopes give fractional y
+    const src = new Uint8ClampedArray(d);
+    const px = (x, y) => { const i = at(Math.round(x), Math.round(y)); return [src[i], src[i + 1], src[i + 2]]; };
+    for (let y = 536; y < 850; y++) for (let x = 690; x < 990; x++) {
+      if (!hole(x, y)) continue;
+      let best = null;
+      for (let sl = -0.42; sl <= 0.421; sl += 0.06) {
+        let l = 1, r = 1;
+        while (l < 170 && hole(x - l, y - sl * l)) l++;
+        while (r < 170 && hole(x + r, y + sl * r)) r++;
+        // both ends on this pixel's side of the horizon: the sky never borrows the water's glints, or the reverse
+        if ((y - sl * (l + 6) >= job.horizon) !== (y >= job.horizon) || (y + sl * (r + 6) >= job.horizon) !== (y >= job.horizon)) continue;
+        // ends taken a few pixels clear of the band: the rod's dark outline can reach just past it
+        const L = px(x - l - 3, y - sl * (l + 3)), R = px(x + r + 3, y + sl * (r + 3));
+        const L2 = px(x - l - 6, y - sl * (l + 6)), R2 = px(x + r + 6, y + sl * (r + 6));
+        const e = [0, 1, 2].reduce((t, c) => t + Math.abs(L[c] - R[c]) + 0.5 * Math.abs(L2[c] - R2[c]), 0) + Math.abs(sl) * 8;
+        if (!best || e < best.e) best = { e, L, R, t: l / (l + r) };
       }
+      if (!best) continue;
+      const i = at(x, y);
+      for (let c = 0; c < 3; c++) d[i + c] = best.L[c] * (1 - best.t) + best.R[c] * best.t;
     }
-  };
-  bridge(job.lantern); bridge(job.string);
+  }
+
   pieces.push({ id: 'lantern', ...job.lantern });
 
   // 4. Cut-outs: alpha from how much the original differs from the filled background (no hand-drawn masks).
@@ -109,7 +136,9 @@ const out = await p.evaluate(async ({ src, job }) => {
       const X = k.x - pad + x, Y = k.y - pad + y, i = at(X, Y), o = (y * w + x) * 4;
       if (k.id !== 'lantern' && !inEllipse(k, X, Y, 4)) continue;
       const diff = Math.max(...[0, 1, 2].map((c) => Math.abs(orig.data[i + c] - d[i + c])));
-      const a = Math.min(1, Math.max(0, (diff - 10) / 34));
+      // the lantern keeps its body only: its soft halo would show the cut-out's edges once it swings
+      const edge = Math.min(1, Math.min(x, w - 1 - x, y, h - 1 - y) / 7); // fades out before the cut-out's border
+      const a = edge * (k.id === 'lantern' ? Math.min(1, Math.max(0, (diff - 45) / 40)) : Math.min(1, Math.max(0, (diff - 10) / 34)));
       if (a <= 0) continue;
       for (let c = 0; c < 3; c++) im.data[o + c] = Math.min(255, Math.max(0, d[i + c] + (orig.data[i + c] - d[i + c]) / a));
       im.data[o + 3] = Math.round(a * 255);
@@ -125,7 +154,8 @@ const out = await p.evaluate(async ({ src, job }) => {
   base.getContext('2d').drawImage(cv, job.crop.x, job.crop.y, job.crop.w, job.crop.h, 0, 0, job.crop.w, job.crop.h);
   return {
     base: base.toDataURL('image/jpeg', 0.9).split(',')[1], sprites: atlas.toDataURL('image/png').split(',')[1],
-    layout: { size: [job.crop.w, job.crop.h], atlas: [512, 256], sprites: layout }, matches: pieces.map((k) => k.id + ' ' + JSON.stringify(k.match ?? '')),
+    layout: { size: [job.crop.w, job.crop.h], atlas: [512, 256], sprites: layout,
+      rod: job.rod.map(([x, y]) => [x - job.crop.x, y - job.crop.y]), line: job.line.map(([x, y]) => [x - job.crop.x, y - job.crop.y]) }, matches: pieces.map((k) => k.id + ' ' + JSON.stringify(k.match ?? '')),
   };
 }, { src, job });
 await b.close();

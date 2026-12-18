@@ -1,5 +1,6 @@
 // The lake: the painting (src/assets/lake, layers made by scripts/make-lake.mjs) brought to life. The water
-// shimmers, the boat rocks, koi swim, the lantern swings, petals fall; photo cards drop in while scanning, leap
+// shimmers and its reflections ripple, the boat rocks, the pine sways, the fisherman casts his rod (drawn here: it
+// was taken out of the painting) and the lantern swings from its tip, koi swim, petals fall; photo cards drop in while scanning, leap
 // into the six jars on the boat while sorting, and the lantern answers while asking. Each app screen frames a
 // part of the painting. Everything is placed in the painting's own pixels (x right, y down; drawn at (x, -y)).
 import * as THREE from 'three';
@@ -33,7 +34,9 @@ const HORIZON = 660;
 /** How big things look at a water line y (1 = the boat's water line; the lake recedes toward the horizon). */
 const depth = (y: number) => Math.min(4, Math.max(0.12, (y - 652) / 330));
 const NET = { x: 1021, y: 960 };
-const ROD_TIP = { x: 886, y: 549 };
+/** The rod at rest, from the fisherman's hands (its pivot) to the tip, and the fishing line's guides along it. */
+const ROD = [[704, 826], ...LAYOUT.rod.slice(0, -1)] as const;
+const ROD_TIP = { x: ROD[ROD.length - 1][0], y: ROD[ROD.length - 1][1] };
 const STONE_LANTERN = { x: 278, y: 895 };
 const SUN = { x: 916, y: 282 };
 const BOAT = { x: 786, y: 942 };
@@ -52,6 +55,9 @@ const ISLAND_POLY = [[96, 1102], [116, 1022], [216, 982], [256, 792], [336, 792]
 const TRUNK_POLY = [[0, 592], [70, 630], [96, 900], [70, 1300], [0, 1300]];
 const PADS = [[392, 1224, 92, 42], [899, 1302, 95, 47], [461, 1414, 180, 97], [806, 1552, 165, 80]];
 const TORII_LEGS = [[449, 652, 37, 115], [656, 652, 38, 115]];
+// Where the water mirrors something (torii, boat, the sun's path): those reflections ripple more.
+const REFLECTIONS = [[440, 662, 260, 200], [520, 990, 560, 70], [830, 662, 230, 240]];
+const PINE = [[333, 169, 190, 62], [583, 106, 158, 62], [546, 310, 158, 58], [118, 378, 128, 62], [260, 551, 132, 52]];
 /** What each screen shows: the smallest view of the screen's shape that holds this part of the painting. */
 const FOCUS: Record<Station, { x0: number; y0: number; x1: number; y1: number }> = {
   wide: { x0: 0, y0: 0, x1: W, y1: H },
@@ -79,7 +85,8 @@ const tailTex = canvasTexture(64, 64, (g) => {
   g.beginPath(); g.moveTo(64, 32); g.quadraticCurveTo(30, 20, 2, 4); g.quadraticCurveTo(18, 32, 2, 60); g.quadraticCurveTo(30, 44, 64, 32); g.fill();
 });
 
-/** Which parts of the painting move, as a soft mask: red = water, green = boat (fading up the rod), blue = lily pads. */
+/** Which parts of the painting move, as a soft mask: red = water (full where it mirrors something), green = boat,
+ *  blue = lily pads, alpha = pine foliage. */
 function motionMask() {
   const S = 0.125, w = Math.ceil(W * S), h = Math.ceil(H * S);
   const layer = (draw: (g: CanvasRenderingContext2D) => void) => {
@@ -91,24 +98,22 @@ function motionMask() {
   };
   const poly = (g: CanvasRenderingContext2D, pts: number[][]) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill(); };
   const pads = (g: CanvasRenderingContext2D) => PADS.forEach(([x, y, rx, ry]) => { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill(); });
-  const boat = (g: CanvasRenderingContext2D) => {
-    poly(g, BOAT_POLY);
-    const grad = g.createLinearGradient(704, 828, ROD_TIP.x, ROD_TIP.y); // the rod bends with the boat, less toward its tip
-    grad.addColorStop(0, '#fff'); grad.addColorStop(1, '#000');
-    g.strokeStyle = grad; g.lineWidth = 26; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(704, 828); g.quadraticCurveTo(790, 640, ROD_TIP.x, ROD_TIP.y); g.stroke();
-  };
+  const boat = (g: CanvasRenderingContext2D) => poly(g, BOAT_POLY);
   const water = layer((g) => {
+    g.fillStyle = 'rgba(255,255,255,.6)';
     g.fillRect(0, HORIZON, W, H - HORIZON);
+    g.fillStyle = '#fff';
+    REFLECTIONS.forEach(([x, y, rw, rh]) => g.fillRect(x, y, rw, rh));
     g.globalCompositeOperation = 'destination-out';
     poly(g, BOAT_POLY); poly(g, ISLAND_POLY); poly(g, TRUNK_POLY); pads(g);
     TORII_LEGS.forEach(([x, y, lw, lh]) => g.fillRect(x, y, lw, lh));
   });
   const boatM = layer(boat), padM = layer(pads);
+  const pineM = layer((g) => PINE.forEach(([x, y, rx, ry]) => { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill(); }));
   const data = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { // canvas rows run top-down, texture rows bottom-up
     const i = (y * w + x) * 4, o = ((h - 1 - y) * w + x) * 4;
-    data[o] = water[i + 3]; data[o + 1] = boatM[i]; data[o + 2] = padM[i + 3]; data[o + 3] = 255;
+    data[o] = water[i + 3]; data[o + 1] = boatM[i + 3]; data[o + 2] = padM[i + 3]; data[o + 3] = pineM[i + 3];
   }
   const t = new THREE.DataTexture(data, w, h);
   t.magFilter = t.minFilter = THREE.LinearFilter; // the low resolution plus smooth filtering softens every edge
@@ -137,20 +142,27 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   const baseTex = keep(loader.load(baseUrl));
   baseTex.minFilter = THREE.LinearMipmapLinearFilter;
   const painting = new THREE.Mesh(keep(new THREE.PlaneGeometry(W, H)), keep(new THREE.ShaderMaterial({
-    uniforms: { uMap: { value: baseTex }, uMask: { value: keep(motionMask()) }, uTime: time, uBob: { value: 0 }, uRock: { value: 0 } },
+    uniforms: { uMap: { value: baseTex }, uMask: { value: keep(motionMask()) }, uTime: time, uBob: { value: 0 }, uRock: { value: 0 }, uSharp: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      uniform sampler2D uMap, uMask; uniform float uTime, uBob, uRock; varying vec2 vUv;
+      uniform sampler2D uMap, uMask; uniform float uTime, uBob, uRock, uSharp; varying vec2 vUv;
       const vec2 SIZE = vec2(${W}.0, ${H}.0), BOAT = vec2(${BOAT.x}.0, ${BOAT.y}.0);
       void main() {
         vec2 px = vec2(vUv.x, 1.0 - vUv.y) * SIZE;
-        vec3 m = texture2D(uMask, vUv).rgb;
+        vec4 m = texture2D(uMask, vUv);
         float near = clamp((px.y - 652.0) / 330.0, 0.0, 3.0);
-        vec2 d = m.r * near * vec2(sin(px.y * 0.09 + uTime * 1.7 + 2.0 * sin(px.x * 0.013 + uTime * 0.6)) * 1.1, sin(px.x * 0.03 - uTime * 1.3) * 0.35);
+        float water = smoothstep(0.3, 0.55, m.r), mirror = smoothstep(0.65, 0.95, m.r);
+        vec2 d = water * near * vec2(sin(px.y * 0.09 + uTime * 1.7 + 2.0 * sin(px.x * 0.013 + uTime * 0.6)) * 1.1, sin(px.x * 0.03 - uTime * 1.3) * 0.35);
+        d.x += mirror * sin(px.y * 0.32 + uTime * 2.6) * (1.0 + near * 0.8); // reflections break into wavy strips
+        float gust = 0.7 + 0.3 * sin(uTime * 0.23);
+        d += m.a * gust * vec2(sin(uTime * 0.9 + px.x * 0.004) * 1.5 + sin(uTime * 2.3 + px.y * 0.05) * 0.35, sin(uTime * 1.1 + px.x * 0.006) * 0.7);
         d += m.g * (vec2(0.0, uBob) + uRock * vec2(-(px.y - BOAT.y), px.x - BOAT.x));
         d += m.b * vec2(sin(uTime * 0.6 + px.x * 0.01) * 1.2, cos(uTime * 0.5 + px.y * 0.01) * 0.6);
-        vec2 src = px - d;
-        gl_FragColor = texture2D(uMap, vec2(src.x, SIZE.y - src.y) / SIZE);
+        vec2 uv = vec2(px.x - d.x, SIZE.y - px.y + d.y) / SIZE, t = 1.0 / SIZE;
+        vec4 c = texture2D(uMap, uv);
+        // close-ups enlarge the painting: a light unsharp mask keeps its lines crisp
+        vec4 blur = 0.25 * (texture2D(uMap, uv + vec2(t.x, 0.0)) + texture2D(uMap, uv - vec2(t.x, 0.0)) + texture2D(uMap, uv + vec2(0.0, t.y)) + texture2D(uMap, uv - vec2(0.0, t.y)));
+        gl_FragColor = vec4(clamp(c.rgb + (c.rgb - blur.rgb) * uSharp, 0.0, 1.0), 1.0);
       }`,
   })));
   const paintMat = painting.material as THREE.ShaderMaterial;
@@ -207,6 +219,78 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     m.scale.set(left ? -size : size, size, 1);
   }
 
+  // --- the rod: a bamboo ribbon that bends; the fishing line runs along its guides to the tip -------------
+  const ROD_N = 30;
+  const rest = new THREE.CatmullRomCurve3(ROD.map(([x, y]) => new THREE.Vector3(x - ROD[0][0], -(y - ROD[0][1]), 0))).getSpacedPoints(ROD_N - 1);
+  const guides = LAYOUT.line.map(([x, y]) => { // each line point rides on the nearest point of the rod
+    const p = new THREE.Vector3(x - ROD[0][0], -(y - ROD[0][1]), 0);
+    let at = 0;
+    rest.forEach((q, i) => { if (q.distanceToSquared(p) < rest[at].distanceToSquared(p)) at = i; });
+    return { at, off: p.sub(rest[at]) };
+  });
+  /** A strip of quads along points, width w(s) (s = 0..1 along it); aSide runs -1..1 across, aS along. */
+  function ribbon(n: number, mat: THREE.Material, order: number) {
+    const geo = keep(new THREE.BufferGeometry());
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+    geo.setAttribute('aSide', new THREE.BufferAttribute(Float32Array.from({ length: n * 2 }, (_, i) => (i % 2 ? 1 : -1)), 1));
+    geo.setAttribute('aS', new THREE.BufferAttribute(Float32Array.from({ length: n * 2 }, (_, i) => Math.floor(i / 2) / (n - 1)), 1));
+    geo.setIndex(Array.from({ length: n - 1 }, (_, i) => [i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2]).flat());
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = order; mesh.frustumCulled = false;
+    scene.add(mesh);
+    return (pts: THREE.Vector3[], w: (s: number) => number) => {
+      const pos = geo.attributes.position as THREE.BufferAttribute;
+      pts.forEach((p, i) => {
+        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+        const tx = b.x - a.x, ty = b.y - a.y, l = Math.hypot(tx, ty) || 1, half = w(i / (pts.length - 1)) / 2;
+        pos.setXYZ(i * 2, p.x - (ty / l) * half, p.y + (tx / l) * half, 0);
+        pos.setXYZ(i * 2 + 1, p.x + (ty / l) * half, p.y - (tx / l) * half, 0);
+      });
+      pos.needsUpdate = true;
+    };
+  }
+  const ribbonVS = 'attribute float aSide, aS; varying float vSide, vS; void main() { vSide = aSide; vS = aS; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+  const drawRod = ribbon(ROD_N, keep(new THREE.ShaderMaterial({
+    vertexShader: ribbonVS,
+    fragmentShader: `varying float vSide, vS;
+      void main() { // bamboo: dark outline, warm body, a light streak, darker rings at the nodes
+        vec3 ink = vec3(0.17, 0.09, 0.03), body = vec3(0.52, 0.35, 0.17), hi = vec3(0.78, 0.60, 0.37); // sampled from the painting
+        float e = abs(vSide), rim = smoothstep(0.5, 0.92, e);
+        vec3 c = mix(body, hi, (1.0 - smoothstep(0.0, 0.28, abs(vSide + 0.3))) * 0.65);
+        float node = 0.0;
+        for (int i = 0; i < 3; i++) node = max(node, 1.0 - smoothstep(0.0, 0.011, abs(vS - (0.25 + float(i) * 0.23))));
+        gl_FragColor = vec4(mix(c, ink, max(rim, node * 0.75)), 1.0 - smoothstep(0.9, 1.0, e) * 0.7);
+      }`,
+    transparent: true, depthTest: false, depthWrite: false,
+  })), 4.5);
+  const drawLine = ribbon(guides.length, keep(new THREE.ShaderMaterial({
+    vertexShader: ribbonVS,
+    fragmentShader: 'varying float vSide, vS; void main() { gl_FragColor = vec4(0.93, 0.92, 0.88, 0.85 * (1.0 - smoothstep(0.4, 1.0, abs(vSide)))); }',
+    transparent: true, depthTest: false, depthWrite: false,
+  })), 4.6);
+  const rodPts = rest.map((p) => p.clone()), linePts = guides.map(() => new THREE.Vector3());
+  const tip = new THREE.Vector3(), tipVel = new THREE.Vector2(NaN, NaN);
+  // Casting: every CAST seconds the fisherman lifts the rod back, whips it forward and lets it settle.
+  const CAST = 16, smooth = (x: number) => x * x * (3 - 2 * x);
+  const castAngle = (c: number) => c < 0.8 ? 0.14 * smooth(c / 0.8) : c < 1.1 ? 0.14 - 0.24 * smooth((c - 0.8) / 0.3) : c < 2.6 ? -0.1 * (1 - smooth((c - 1.1) / 1.5)) : 0;
+  let castClock = 6; // the first cast comes a few seconds after the scene opens
+  const flex = { b: 0, v: 0, th: 0, thv: 0 }, pend = { a: 0, v: 0 };
+  /** Rod pose for this frame: swing th (radians, + = back toward him), bend (tip lags or dips), on a pivot that rides the boat. */
+  function poseRod(th: number, bend: number, bob: number, rock: number) {
+    const px = ROD[0][0] - rock * (ROD[0][1] - BOAT.y), py = ROD[0][1] + bob + rock * (ROD[0][0] - BOAT.x);
+    rest.forEach((p, i) => {
+      const a = th + bend * (i / (ROD_N - 1)) ** 2, c = Math.cos(a), sn = Math.sin(a);
+      rodPts[i].set(px + p.x * c - p.y * sn, -py + p.x * sn + p.y * c, 0);
+    });
+    guides.forEach((g, k) => {
+      const a = th + bend * (g.at / (ROD_N - 1)) ** 2, c = Math.cos(a), sn = Math.sin(a);
+      linePts[k].set(rodPts[g.at].x + g.off.x * c - g.off.y * sn, rodPts[g.at].y + g.off.x * sn + g.off.y * c, 0);
+    });
+    drawRod(rodPts, (u) => 7.5 - 4.7 * u);
+    drawLine(linePts, () => 1.6);
+    tip.copy(rodPts[ROD_N - 1]);
+  }
+
   // --- lantern hanging from the rod tip ---------------------------------------------------------------
   const L = LAYOUT.sprites.lantern;
   const lanternPivot = put(new THREE.Group(), ROD_TIP.x, ROD_TIP.y, 5);
@@ -218,7 +302,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   const cord = new THREE.Line(cordGeo, keep(new THREE.LineBasicMaterial({ color: '#4A3526' })));
   cord.renderOrder = 5;
   lanternPivot.add(cord, lantern);
-  const lanternGlow = glow('#FFB070', 120, 6);
+  const lanternGlow = glow('#FFB070', 150, 6); // also stands in for the halo taken out of the painting
   lantern.add(lanternGlow);
   const stoneGlow = put(glow('#FFC27A', 80, 6), STONE_LANTERN.x, STONE_LANTERN.y, 6);
   const sunGlow = put(glow('#FFB48A', 520, 1), SUN.x, SUN.y, 1);
@@ -459,6 +543,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     camera.top = -(view.cy - view.vh / 2) - py; camera.bottom = -(view.cy + view.vh / 2) - py;
     camera.updateProjectionMatrix();
     pxScale.value = renderer.getDrawingBufferSize(buffer).x / view.vw;
+    paintMat.uniforms.uSharp.value = Math.min(0.5, Math.max(0, (pxScale.value - 0.9) * 0.6));
     dropMat.size = 3.2 * pxScale.value;
     petalMat.size = 5 * pxScale.value;
   }
@@ -509,11 +594,28 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     paintMat.uniforms.uBob.value = Math.sin(t * 1.1) * 2.2; // the boat rides the swell
     paintMat.uniforms.uRock.value = Math.sin(t * 0.9) * 0.004;
 
-    // Lantern: sways in the breeze; twitches while the AI searches; tugged when it answers.
+    // Rod: casts in a cycle (held while the AI is asked), flexes as it swings; nibbles and a strike bend it down.
     const since = t - caughtAt, nib = Math.max(0, Math.sin(t * (floatMode === 'wait' ? 4.4 : 2.6))) ** 12;
-    let swing = Math.sin(t * 1.3) * 0.07 + Math.sin(t * 0.37) * 0.03 + nib * (floatMode === 'wait' ? 0.12 : 0.04), dip = nib * (floatMode === 'wait' ? 3 : 1);
-    if (floatMode === 'caught' && since < 3) { swing += Math.sin(since * 9) * 0.32 * Math.exp(-since * 1.6); dip += 14 * Math.exp(-since * 3); }
-    lanternPivot.rotation.z = swing;
+    if (!reduced && floatMode === 'cycle') castClock += dt;
+    let th = reduced ? 0 : castAngle(castClock % CAST) + Math.sin(t * 0.7) * 0.012 + Math.sin(t * 1.9) * 0.004;
+    if (floatMode === 'caught' && since < 4) th += 0.16 * Math.min(1, since / 0.3) * Math.exp(-Math.max(0, since - 1.2) * 1.4); // the strike
+    if (dt > 0) { // the tip lags behind the swing, then overshoots: a spring driven by the swing's acceleration
+      const thv = (th - flex.th) / dt, tha = Math.max(-40, Math.min(40, (thv - flex.thv) / dt));
+      flex.th = th; flex.thv = thv;
+      flex.v += (-140 * flex.b - 10 * flex.v - 1.2 * tha) * dt; flex.b += flex.v * dt;
+    }
+    let bend = flex.b - nib * (floatMode === 'wait' ? 0.06 : 0.02);
+    if (floatMode === 'caught' && since < 4) bend += (-0.22 + Math.sin(since * 21) * 0.04) * Math.min(1, since / 0.3) * Math.exp(-Math.max(0, since - 1.2) * 1.4);
+    poseRod(th, bend, paintMat.uniforms.uBob.value, paintMat.uniforms.uRock.value);
+    // Lantern: a pendulum hanging from the moving tip, nudged by the breeze; it dips when tugged.
+    if (Number.isNaN(tipVel.x)) tipVel.set(0, 0);
+    const vx = dt > 0 ? (tip.x - lanternPivot.position.x) / dt : 0, ax = dt > 0 ? Math.max(-3000, Math.min(3000, (vx - tipVel.x) / dt)) : 0;
+    tipVel.set(vx, 0);
+    lanternPivot.position.copy(tip);
+    const breeze = reduced ? 0 : Math.sin(t * 1.3) * 0.35 + Math.sin(t * 0.37) * 0.2 + nib * (floatMode === 'wait' ? 6 : 1.5);
+    pend.v += (-77 * Math.sin(pend.a) - 1.6 * pend.v - ax / 60 + breeze) * dt; pend.a += pend.v * dt;
+    lanternPivot.rotation.z = pend.a;
+    const dip = nib * (floatMode === 'wait' ? 3 : 1) + (floatMode === 'caught' && since < 3 ? 14 * Math.exp(-since * 3) : 0);
     lantern.position.y = -(L.y - ROD_TIP.y) - dip; // the cord stretches, the rod tip stays on the rod
     (cordGeo.attributes.position as THREE.BufferAttribute).setY(1, lanternTop - dip);
     cordGeo.attributes.position.needsUpdate = true;
@@ -571,6 +673,8 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     setFloatMode(mode) {
       if (mode === floatMode) return;
       floatMode = mode;
+      const c = castClock % CAST;
+      if (mode !== 'cycle' && c < 2.6) castClock += 2.6 - c; // asking: the rod is held still, not mid-cast
       if (mode === 'caught') {
         caughtAt = time.value;
         const below = { x: 930, y: 1016 }; // open water just off the bow
