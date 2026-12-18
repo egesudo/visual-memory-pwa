@@ -1,3 +1,5 @@
+// Welcome illustration check: at 390/375/360 px widths, measures whether the scroll overlaps the headline and
+// whether it is centered on it, then saves shots/app-welcome*.png and a 3x close-up shots/art.png. Needs the dev server.
 import { chromium } from 'playwright-core';
 const b = await chromium.launch({ channel: 'msedge' });
 for (const w of [390, 375, 360]) {
