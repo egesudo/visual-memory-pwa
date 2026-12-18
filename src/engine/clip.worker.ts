@@ -1,10 +1,10 @@
 // CLIP runs here, off the main thread, so the 3D lake keeps animating smoothly while photos are analyzed.
-import {
-  AutoProcessor, AutoTokenizer, CLIPTextModelWithProjection, CLIPVisionModelWithProjection, RawImage,
-} from '@huggingface/transformers';
+// Images arrive as ready CLIP input (224×224, normalized, made on the page by analyze.ts), so the worker needs
+// no image decoding or OffscreenCanvas, which some iPhone Safari versions lack.
+import { AutoTokenizer, CLIPTextModelWithProjection, CLIPVisionModelWithProjection, Tensor } from '@huggingface/transformers';
 
 const MODEL = 'Xenova/clip-vit-base-patch32';
-interface Clip { proc: any; tok: any; vis: any; txt: any }
+interface Clip { tok: any; vis: any; txt: any }
 let clipP: Promise<Clip> | undefined;
 
 /** Loads CLIP once; download progress is reported to the request that started the load. */
@@ -20,11 +20,10 @@ function load(id: number) {
     };
     // WASM + 8-bit models: the safest choice for iPhone memory.
     const opts = { device: 'wasm', dtype: 'q8', progress_callback } as const;
-    const proc = await AutoProcessor.from_pretrained(MODEL, { progress_callback });
     const tok = await AutoTokenizer.from_pretrained(MODEL, { progress_callback });
     const vis = await CLIPVisionModelWithProjection.from_pretrained(MODEL, opts);
     const txt = await CLIPTextModelWithProjection.from_pretrained(MODEL, opts);
-    return { proc, tok, vis, txt };
+    return { tok, vis, txt };
   })().catch((e) => { clipP = undefined; throw e; }));
 }
 
@@ -40,7 +39,7 @@ self.onmessage = async ({ data: { id, op, arg } }: MessageEvent<{ id: number; op
     const c = await load(id);
     let out: Float32Array[] = [];
     if (op === 'image') {
-      const { image_embeds } = await c.vis(await c.proc(await RawImage.fromBlob(arg as Blob)));
+      const { image_embeds } = await c.vis({ pixel_values: new Tensor('float32', arg as Float32Array, [1, 3, 224, 224]) });
       out = [norm(image_embeds.data as Float32Array)];
     } else if (op === 'texts') {
       const texts = arg as string[];

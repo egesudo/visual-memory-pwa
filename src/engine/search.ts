@@ -1,6 +1,6 @@
 // Hybrid search: date filter + keyword (OCR, tags, title) + CLIP meaning match.
 import { db } from './db';
-import { categories, QUERY_EXTRA, SUB_TAGS, VOCAB, type CategoryId, type Item } from '../app/data';
+import { categories, QUERY_EXTRA, SUB_TAGS, VOCAB, type Item } from '../app/data';
 
 const SEM_MIN = 0.24; // tune after real-phone tests
 const KW_WEIGHT = 0.05;
@@ -60,10 +60,15 @@ export async function searchPhotos(q: string, items: Item[]): Promise<SearchResu
     })
 ;
   const best = Math.max(0, ...scored.map((h) => h.sem));
-  // Categories the question is about ("konser" → Etkinlikler). A match by meaning alone must be from one
-  // of them; a photo whose text has the word always counts.
-  const aimed = new Set<CategoryId>(categories.filter((c) => c.subs.some((s) => matched.some(([tr]) => SUB_TAGS[s.name]?.includes(tr)))).map((c) => c.id));
-  const fits = (m: Item) => (aimed.size ? !!m.cat && aimed.has(m.cat) : !!m.cat);
+  // Sub-categories the question is about ("müze" → Müzeler). A match by meaning alone must be from one of
+  // them (a cafe is not a museum just because both are places); a photo whose text has the word always counts.
+  const aimed = new Set(categories.flatMap((c) => c.subs).filter((s) => matched.some(([tr]) => SUB_TAGS[s.name]?.includes(tr))).map((s) => s.name));
+  // A question naming a whole category ("alışveriş", "kariyer", "etkinlikler") aims at all of its sub-categories.
+  for (const c of categories) {
+    const name = c.name.toLocaleLowerCase('tr');
+    if (words.some((w) => name.startsWith(stem(w)) || w.startsWith(name))) c.subs.forEach((s) => aimed.add(s.name));
+  }
+  const fits = (m: Item) => !!m.cat && (!aimed.size || aimed.has(m.sub));
   const hits = scored
     .filter((h) => h.kw > 0 || (fits(h.m) && h.sem >= SEM_MIN && h.sem >= best - SEM_NEAR)) // tags only help the order
     .sort((a, b) => b.score - a.score)

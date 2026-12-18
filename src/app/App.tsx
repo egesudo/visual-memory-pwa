@@ -10,7 +10,7 @@ import { Detail } from './Detail';
 import { Collection } from './Collection';
 import { fmt, pondsOf, SOURCES, total, type CategoryId, type Item } from './data';
 import { db, loadItems, pendingCount, saveEdit } from '../engine/db';
-import { analyzeAll, importFiles, type Progress } from '../engine/analyze';
+import { analyzeAll, importFiles, LAST_ERROR, type Progress } from '../engine/analyze';
 
 type Screen = 'welcome' | 'scan' | 'sort' | 'sorted' | 'summary' | 'ask' | 'review' | 'detail' | 'collection';
 const BACK_LABEL: Partial<Record<Screen, string>> = { ask: 'Sonuçlara dön', review: 'Gözden geçirmeye dön', collection: 'Koleksiyona dön', sorted: 'Sepetlere dön' };
@@ -145,6 +145,10 @@ function Scan({ files, onDone }: { files: File[] | null; onDone: () => void }) {
   useEffect(() => {
     let stopped = false;
     let lock: { release: () => Promise<void> } | null = null;
+    // Anything that stops the scan is kept, so the summary can say why photos are still waiting.
+    const remember = (msg: string) => { try { localStorage.setItem(LAST_ERROR, msg.slice(0, 200)); } catch { /* full */ } };
+    const onErr = (e: ErrorEvent | PromiseRejectionEvent) => remember(String(('reason' in e ? e.reason?.message ?? e.reason : e.message) ?? 'Bilinmeyen hata'));
+    addEventListener('error', onErr); addEventListener('unhandledrejection', onErr);
     (async () => {
       try {
         lock = await (navigator as any).wakeLock?.request('screen').catch(() => null); // keep the screen awake while scanning
@@ -152,13 +156,15 @@ function Scan({ files, onDone }: { files: File[] | null; onDone: () => void }) {
         const onP = (next: Progress) => { setP(next); if (next.last) stageCatch(next.last.thumb, next.last.cat); };
         if (files && run === 0) await importFiles(files, onP);
         await analyzeAll(onP, () => stopped);
+        if (!stopped) localStorage.removeItem(LAST_ERROR);
       } catch (e: any) {
+        remember(e?.message ?? String(e));
         if (!stopped) setError(e?.message ?? String(e));
       } finally {
         lock?.release().catch(() => {});
       }
     })();
-    return () => { stopped = true; };
+    return () => { stopped = true; removeEventListener('error', onErr); removeEventListener('unhandledrejection', onErr); };
   }, [run]);
 
   const done = p.stage === 'done';
@@ -214,6 +220,7 @@ function Summary({ items, pending, onPick, onResume, onAsk, onReview, onCollecti
       {pending > 0 && (
         <div class="pending">
           <p>{fmt(pending)} fotoğraf taranmayı bekliyor.</p>
+          {localStorage.getItem(LAST_ERROR) && <p class="note">Son tarama durdu: {localStorage.getItem(LAST_ERROR)}</p>}
           <button class="primary" onClick={onResume}>Taramaya devam et</button>
         </div>
       )}

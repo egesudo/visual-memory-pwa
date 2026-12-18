@@ -15,6 +15,10 @@ const TWIN_SIM = 0.92; // image similarity at which two photos count as near cop
 // Each concept is framed both ways and averaged, so a screenshot is not pulled toward concepts that say "screenshot".
 const TEMPLATES = ['a photo of {}.', 'a phone screenshot showing {}.'];
 const RUN_KEY = 'vm-analyzing';
+export const LAST_ERROR = 'vm-last-error'; // why the last scan stopped, shown on the summary
+const MAX_TRIES = 2;
+// CLIP ViT-B/32 input: 224 px, normalized with the model's own mean and spread.
+const CLIP_SIZE = 224, MEAN = [0.48145466, 0.4578275, 0.40821073], STD = [0.26862954, 0.26130258, 0.27577711];
 
 export interface Progress {
   stage: 'import' | 'models' | 'analyze' | 'done'; done: number; total: number; caught: number; pct?: number;
@@ -96,7 +100,7 @@ async function embedCached(texts: string[], embedTexts: (t: string[]) => Promise
   return e;
 }
 
-function labels(embedTexts: (t: string[]) => Promise<Float32Array[]>) {
+export function labels(embedTexts: (t: string[]) => Promise<Float32Array[]>) {
   return (labelsP ??= (async () => {
     const subs = categories.flatMap((c) => c.subs.map((s) => ({ cat: c.id, sub: s.name, kw: s.kw, prompts: s.prompts })));
     const framed = (concepts: string[]) => concepts.flatMap((c) => TEMPLATES.map((t) => t.replace('{}', c)));
@@ -117,10 +121,14 @@ function labels(embedTexts: (t: string[]) => Promise<Float32Array[]>) {
  * zero-shot), and the probabilities are summed per category. A category that several of its sub-categories
  * support beats a single lucky match, so near-identical photos land in the same place.
  */
-function classify(L: Labels, emb: Float32Array, text: string, dot: (a: Float32Array, b: Float32Array) => number) {
+export function classify(L: Labels, emb: Float32Array, text: string, dot: (a: Float32Array, b: Float32Array) => number) {
+  // A word in a heading-like short line ("KAHVE MENÜSÜ", "Uzaktan") says more than the same word inside a
+  // sentence of a story or a caption: full weight there, half weight elsewhere.
+  const short = text.split('\n').filter((l) => l.trim() && l.trim().split(/\s+/).length <= 4);
+  const boostOf = (kw?: RegExp) => (!kw || !kw.test(text) ? 0 : short.some((l) => kw.test(l)) ? KW_BOOST : KW_BOOST / 2);
   const subs = L.subs.map((s) => {
     const look = Math.max(...s.embs.map((e) => dot(e, emb)));
-    return { ...s, look, score: look + (s.kw?.test(text) ? KW_BOOST : 0) };
+    return { ...s, look, score: look + boostOf(s.kw) };
   });
   const other = Math.max(...L.other.map((e) => dot(e, emb)));
   const peak = Math.max(other, ...subs.map((s) => s.score));
@@ -178,26 +186,36 @@ async function ocrInput(work: Blob) {
 const withTimeout = <T,>(p: Promise<T>, ms: number) =>
   Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
 
+/** CLIP input for one region of an image: shortest side scaled to 224, centre-cropped, normalized, channels first. */
+export function clipPixels(src: ImageBitmap, sx: number, sy: number, sw: number, sh: number) {
+  const c = document.createElement('canvas');
+  c.width = c.height = CLIP_SIZE;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.imageSmoothingQuality = 'high';
+  const s = CLIP_SIZE / Math.min(sw, sh), dw = sw * s, dh = sh * s;
+  g.drawImage(src, sx, sy, sw, sh, (CLIP_SIZE - dw) / 2, (CLIP_SIZE - dh) / 2, dw, dh);
+  const d = g.getImageData(0, 0, CLIP_SIZE, CLIP_SIZE).data;
+  c.width = c.height = 0;
+  const n = CLIP_SIZE * CLIP_SIZE, out = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) out[k * n + i] = (d[i * 4 + k] / 255 - MEAN[k]) / STD[k];
+  return out;
+}
+
 /**
  * CLIP embedding. For tall screenshots (Instagram, TikTok…) the middle band, where the post's photo
  * sits, is embedded too and blended in, so the app's bars and captions don't decide the category.
  */
-async function embedPhoto(embedImage: (b: Blob) => Promise<Float32Array>, thumb: Blob) {
-  const full = await embedImage(thumb); // models.ts restarts a stuck worker after 45 s
+async function embedPhoto(embedImage: (px: Float32Array) => Promise<Float32Array>, thumb: Blob) {
   const bmp = await createImageBitmap(thumb);
-  if (bmp.height < bmp.width * 1.6) { bmp.close(); return full; }
-  const y0 = Math.round(bmp.height * 0.18), h = Math.round(bmp.height * 0.55);
-  const c = document.createElement('canvas');
-  c.width = bmp.width; c.height = h;
-  c.getContext('2d')!.drawImage(bmp, 0, y0, bmp.width, h, 0, 0, bmp.width, h);
-  bmp.close();
-  const band = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/jpeg', 0.85));
-  c.width = c.height = 0;
-  if (!band) return full;
-  const mid = await embedImage(band);
-  const v = full.map((x, k) => x + mid[k]);
-  const n = Math.hypot(...v) || 1;
-  return v.map((x) => x / n);
+  try {
+    const full = await embedImage(clipPixels(bmp, 0, 0, bmp.width, bmp.height)); // models.ts restarts a stuck worker after 45 s
+    if (bmp.height < bmp.width * 1.6) return full;
+    const y0 = Math.round(bmp.height * 0.18), h = Math.round(bmp.height * 0.55);
+    const mid = await embedImage(clipPixels(bmp, 0, y0, bmp.width, h));
+    const v = full.map((x, k) => x + mid[k]);
+    const n = Math.hypot(...v) || 1;
+    return v.map((x) => x / n);
+  } finally { bmp.close(); }
 }
 
 /** Analyzes every waiting photo. Survives the app being closed: waiting photos stay waiting. */
@@ -226,22 +244,29 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
     on({ stage: 'analyze', done: i, total: ids.length, caught });
     const r = await db.photos.get(id);
     if (!r) continue;
+    if ((r.tries ?? 0) >= MAX_TRIES) { // it closed the app before: keep it uncategorized and go on
+      await db.photos.update(id, { status: 1, cat: null, sub: '', tags: [], kept: 1, title: titleOf('', r.taken ?? r.lastMod),
+        desc: 'Bu fotoğraf analiz edilirken uygulama kapandı.', source: r.png || !r.camera ? 'Ekran görüntüsü' : 'Kamera' } as any);
+      on({ stage: 'analyze', done: i + 1, total: ids.length, caught });
+      continue;
+    }
+    await db.photos.update(id, { tries: (r.tries ?? 0) + 1 }); // stored before the work: survives the app being killed
     localStorage.setItem(RUN_KEY, String(id));
     const thumb = asBlob(r.thumb);
     const t0 = performance.now();
     let t1 = t0, t2 = t0;
-    // Reading text (Tesseract worker) and looking at the picture (CLIP worker) run at the same time.
-    const read = (async () => {
+    // One model at a time: reading text, then looking at the picture. Running both at once doubled the memory
+    // peak and iOS closed the app mid-scan.
+    const text = await (async () => {
       try { // reading text is a bonus: if it fails, the photo is still sorted by what it shows
         const { data } = await withTimeout(ocr.recognize(await ocrInput(asBlob(r.work ?? r.thumb))), PHOTO_TIMEOUT);
         return data.confidence >= OCR_MIN_CONFIDENCE ? data.text.replace(/\n{2,}/g, '\n').trim() : '';
       } catch { m.resetOcr(); ocr = await m.getOcr(); return ''; } finally { t1 = performance.now(); }
     })();
-    const look = embedPhoto(m.embedImage, thumb).finally(() => { t2 = performance.now(); });
-    const text = await read;
     let emb: Float32Array;
     try {
-      emb = await look;
+      emb = await embedPhoto(m.embedImage, thumb);
+      t2 = performance.now();
     } catch { // this photo cannot be analyzed: keep it, uncategorized, and go on with the rest
       await db.photos.update(id, { status: 1, cat: null, sub: '', tags: [], kept: 1, ocr: text,
         title: titleOf(text, r.taken ?? r.lastMod), desc: 'Bu fotoğraf analiz edilemedi.', source: sourceOf(text.toLocaleLowerCase('tr'), r.camera, r.png) } as any);
@@ -249,7 +274,7 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
       on({ stage: 'analyze', done: i + 1, total: ids.length, caught });
       continue;
     }
-    const perf = { ocr: Math.round(t1 - t0), clip: Math.round(t2 - t0), total: Math.round(performance.now() - t0) }; // ms, for tuning speed
+    const perf = { ocr: Math.round(t1 - t0), clip: Math.round(t2 - t1), total: Math.round(performance.now() - t0) }; // ms, for tuning speed
     const lower = text.toLocaleLowerCase('tr');
     const c = classify(L, emb, lower, m.dot);
     let twin: (typeof seen)[number] | undefined, twinSim = TWIN_SIM;

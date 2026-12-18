@@ -22,9 +22,9 @@ export const categories: Category[] = [
   ] },
   { id: 'lessons', name: 'Dersler', color: 'var(--sumi)', subs: [
     { name: 'Ders notları', prompts: ['handwritten lecture notes', 'study notes on lined notebook paper'], kw: /ders not|notlar|lecture notes|sınav|exam|ödev/ },
-    { name: 'Kod', prompts: ['programming code in a code editor', 'lines of source code'], kw: /\b(function|def|import|const|let|var|return|class|public|console\.log|print\()|=>|<\/\w+>/ },
+    { name: 'Kod', prompts: ['a code editor with programming code', 'a terminal window with commands'], kw: /\b(function|def|class)\s+\w+\s*[(:{]|\b(const|let|var)\s+\w+\s*=|\breturn\b[^\n]*;|console\.log|print\(|=>|<\/\w+>/ },
     { name: 'Slaytlar', prompts: ['a presentation slide with a title and bullet points', 'a lecture slide'], kw: /sunum|slayt|slide|hafta \d|week \d/ },
-    { name: 'Kitap sayfaları', prompts: ['a page of a printed book', 'an open book held in hands'] },
+    { name: 'Kitap sayfaları', prompts: ['a page of a printed book', 'an open book held in hands'], kw: /bölüm|chapter|sayfa \d|page \d|— ?\d{1,4} ?—/ },
   ] },
   { id: 'activities', name: 'Aktiviteler', color: 'var(--moss)', subs: [
     { name: 'Spor', prompts: ['people doing sports', 'a gym workout plan'], kw: /antrenman|workout|maç|match/ },
