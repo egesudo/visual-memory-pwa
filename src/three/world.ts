@@ -11,7 +11,7 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export type Station = 'wide' | 'net' | 'baskets' | 'float' | 'sky';
 const STATIONS: Record<Station, { pos: THREE.Vector3; look: THREE.Vector3; follow?: boolean }> = {
   wide: { pos: V(0, 2.4, 9.5), look: V(0, 1.0, 0) },     // welcome
-  net: { pos: V(2.6, 2.3, 4.8), look: V(1.5, 0.3, -0.5) }, // scanning: cards fall, koi swim into the net
+  net: { pos: V(1.0, 2.5, 6.4), look: V(0.7, 0.35, -0.2) }, // scanning: cards fall, koi swim into the net
   baskets: { pos: V(2.1, 2.1, 3.7), look: V(1.0, 0.45, 0.2) }, // sorting: koi leap from the net into the four baskets
   float: { pos: V(3.2, 1.1, 0.2), look: V(0, 0, 0), follow: true }, // AI answer: float close-up
   sky: { pos: V(0, 3.4, 10.5), look: V(0, 2.6, -6) },    // summary header band
@@ -130,7 +130,11 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 220);
-  let station: Station = 'wide', active = true, busy = false, skip = false;
+  let station: Station = 'wide', active = true;
+  // Resolution: up to 2× pixels; lowered while scanning and on devices that cannot keep up.
+  const MAX_RATIO = Math.min(devicePixelRatio, 2);
+  let ratio = MAX_RATIO, ratioCap = MAX_RATIO, slow = 0;
+  const setRatio = () => { renderer.setPixelRatio(Math.min(ratio, ratioCap)); resize(); };
   // Opening shot: the camera starts high in the sky and glides down to the lake.
   const camPos = V(0, 7, 14), camLook = V(0, 4, -10), goalPos = V(0, 0, 0), goalLook = V(0, 0, 0);
   const time = { value: 0 };
@@ -547,12 +551,19 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     camera.fov = camera.aspect < 1 ? 58 : 40; // portrait phones need a taller view
     camera.updateProjectionMatrix();
   }
-  const ro = new ResizeObserver(resize);
+  // While the stage height animates between screens, resize at most every 100 ms: reallocating the
+  // drawing buffer on every frame is what made transitions stutter on phones.
+  let lastResize = 0, resizeT = 0;
+  const ro = new ResizeObserver(() => {
+    clearTimeout(resizeT);
+    const wait = 100 - (performance.now() - lastResize);
+    if (wait <= 0) { lastResize = performance.now(); resize(); } else resizeT = window.setTimeout(() => { lastResize = performance.now(); resize(); }, wait);
+  });
   ro.observe(canvas);
 
   function frame(now: number) {
     raf = requestAnimationFrame(frame);
-    if (document.hidden || !active || (busy && (skip = !skip))) return; // busy: every other frame
+    if (document.hidden || !active) return;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (!reduced) time.value += dt;
@@ -596,7 +607,12 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     }
     renderer.render(scene, camera);
     frames++;
-    if (now - fpsT > 1000) { fps = (frames * 1000) / (now - fpsT); frames = 0; fpsT = now; }
+    if (now - fpsT > 1000) {
+      const span = now - fpsT;
+      fps = (frames * 1000) / span; frames = 0; fpsT = now;
+      // Two slow seconds in a row: render fewer pixels (never below 1×) so motion stays smooth.
+      if (span < 1500 && fps < 42 && ratio > 1) { if (++slow >= 2) { ratio = Math.max(1, ratio - 0.25); slow = 0; setRatio(); } } else slow = 0;
+    }
   }
 
   setStyle('hybrid');
@@ -624,11 +640,11 @@ export function createWorld(canvas: HTMLCanvasElement): World {
         if (!reduced) setTimeout(() => jump(landing.clone().setY(-0.1), netMouth.clone(), 0.36, 0.9), 350);
       }
     },
-    setActive(on) { active = on; if (on) last = performance.now(); },
-    setBusy(on) { busy = on; renderer.setPixelRatio(on ? 1 : Math.min(devicePixelRatio, 2)); resize(); },
+    setActive(on) { active = on; if (on) { last = fpsT = performance.now(); frames = 0; } },
+    setBusy(on) { ratioCap = on ? 1.5 : MAX_RATIO; setRatio(); }, // scanning: the AI shares the phone's CPU
     stats: () => ({ fps: Math.round(fps), triangles: renderer.info.render.triangles, calls: renderer.info.render.calls }),
     dispose() {
-      cancelAnimationFrame(raf); ro.disconnect();
+      cancelAnimationFrame(raf); ro.disconnect(); clearTimeout(resizeT);
       canvas.removeEventListener('pointerdown', onDown); removeEventListener('pointermove', onMove);
       renderer.dispose();
     },

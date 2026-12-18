@@ -5,7 +5,9 @@ import type { CategoryId, Item } from '../app/data';
 export interface PhotoRec {
   id?: number; name: string; size: number; lastMod: number;
   taken?: number; lat?: number; lon?: number; camera: boolean; png: boolean;
-  thumb: Blob; work?: Blob;       // work: larger copy for OCR, deleted after analysis
+  // Images are stored as ArrayBuffers: iOS Safari sometimes cannot open Blobs read back from IndexedDB
+  // (they show as a broken "?" image). Older records may still hold Blobs.
+  thumb: ArrayBuffer | Blob; work?: ArrayBuffer | Blob; // work: larger copy for OCR, deleted after analysis
   status: 0 | 1;                  // 0 = waiting, 1 = analyzed
   ocr?: string; emb?: Float32Array; title?: string; desc?: string;
   cat?: CategoryId | null; sub?: string; source?: string; tags?: string[]; kept?: 0 | 1;
@@ -14,16 +16,26 @@ export interface PhotoRec {
 export const db = new Dexie('visual-memory') as Dexie & { photos: Table<PhotoRec, number> };
 db.version(1).stores({ photos: '++id, status, [name+size+lastMod]' });
 
+/** A fresh Blob for a stored image, made in memory each time it is read. */
+export const asBlob = (b: ArrayBuffer | Blob) => (b instanceof Blob ? b : new Blob([b], { type: 'image/jpeg' }));
+
 export function toItem(r: PhotoRec): Item {
   return {
     id: r.id!, title: r.title ?? r.name, cat: r.cat ?? null, sub: r.sub ?? '', source: r.source ?? '',
     date: new Date(r.taken ?? r.lastMod).toISOString(), tags: r.tags ?? [], desc: r.desc ?? '',
-    ocr: r.ocr || undefined, kept: r.kept !== 0, thumb: r.thumb,
+    ocr: r.ocr || undefined, kept: r.kept !== 0, thumb: asBlob(r.thumb),
     place: r.lat != null && r.lon != null ? `${r.lat.toFixed(4)}, ${r.lon.toFixed(4)}` : undefined,
   };
 }
 
-export const loadItems = async () => (await db.photos.where('status').equals(1).reverse().sortBy('lastMod')).map(toItem);
+export async function loadItems() {
+  const rows = await db.photos.where('status').equals(1).reverse().sortBy('lastMod');
+  for (const r of rows) { // move older Blob thumbnails to ArrayBuffers, once
+    if (!(r.thumb instanceof Blob)) continue;
+    try { r.thumb = await r.thumb.arrayBuffer(); await db.photos.update(r.id!, { thumb: r.thumb }); } catch { /* unreadable: shows its icon */ }
+  }
+  return rows.map(toItem);
+}
 export const pendingCount = () => db.photos.where('status').equals(0).count();
 
 /** Saves the user's corrections (category, tags, keep/release). */

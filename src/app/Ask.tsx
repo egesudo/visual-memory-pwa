@@ -64,7 +64,7 @@ function Result({ m, onOpen }: { m: Item; onOpen: (id: number) => void }) {
   return (
     <li class="result" style={{ '--c': color }}>
       <button class="result-btn" onClick={() => onOpen(m.id)}>
-        <div class="tile"><Thumb blob={m.thumb} color={color} /></div>
+        <div class="tile"><Thumb blob={m.thumb} color={color} cat={m.cat} /></div>
         <div><h3>{m.title}</h3><p>{m.sub}, {m.source}, {date}</p></div>
       </button>
     </li>

@@ -1,4 +1,4 @@
-import { Fish } from './Lake';
+import { CatIcon } from './Ornaments';
 import { Thumb } from './Thumb';
 import { categories, type CategoryId, type Item } from './data';
 
@@ -23,14 +23,14 @@ export function Review({ items, onBack, onOpen, onSave, onToggle, onSetAll }: Pr
           return (
             <section class="review-group" style={{ '--c': c.color }}>
               <h2>
-                <Fish color={c.color} class="pond-fish" />{c.name}
+                <CatIcon cat={c.id} color={c.color} class="pond-fish" />{c.name}
                 <button class="link" onClick={() => onSetAll(c.id, !all)}>{all ? 'Hiçbirini seçme' : 'Tümünü seç'}</button>
               </h2>
               <ul>
                 {group.map((m) => (
                   <li class="review-row">
                     <input type="checkbox" checked={m.kept} onChange={() => onToggle(m.id)} aria-label={`${m.title} koleksiyona eklensin`} />
-                    <span class="tile"><Thumb blob={m.thumb} color={c.color} /></span>
+                    <span class="tile"><Thumb blob={m.thumb} color={c.color} cat={c.id} /></span>
                     <button onClick={() => onOpen(m.id)}><b>{m.title}</b><span>{m.sub}, {m.source}</span></button>
                   </li>
                 ))}

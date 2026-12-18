@@ -24,7 +24,7 @@ export function Detail({ item, items, backLabel, onBack, onOpen, onUpdate }: Pro
   return (
     <section class="detail" style={{ '--c': color }}>
       <div class="ask-top"><button class="back" onClick={onBack}>{backLabel}</button></div>
-      <div class="photo"><Thumb blob={item.thumb} color={color} alt={item.title} /></div>
+      <div class="photo"><Thumb blob={item.thumb} color={color} cat={item.cat} alt={item.title} /></div>
       <div class="copy">
         <h1 class="detail-title">{item.title}</h1>
         <dl class="facts">
@@ -66,7 +66,7 @@ export function Detail({ item, items, backLabel, onBack, onOpen, onUpdate }: Pro
           <ul class="similar">
             {similar.map((m) => (
               <li><button onClick={() => onOpen(m.id)} style={{ '--c': colorOf(m.cat) }}>
-                <span class="tile"><Thumb blob={m.thumb} color={colorOf(m.cat)} /></span>{m.title}
+                <span class="tile"><Thumb blob={m.thumb} color={colorOf(m.cat)} cat={m.cat} /></span>{m.title}
               </button></li>
             ))}
           </ul>

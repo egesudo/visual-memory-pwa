@@ -1,6 +1,6 @@
 // Import → OCR → CLIP → category, tags, source. One photo at a time to stay inside iPhone memory limits.
 import exifr from 'exifr';
-import { db } from './db';
+import { db, asBlob } from './db';
 import { categories, OTHER_PROMPTS, VOCAB, type CategoryId } from '../app/data';
 
 // Tuning values: CLIP cosine scores usually sit between 0.15 and 0.35. Adjust after real-phone tests.
@@ -44,7 +44,7 @@ export async function importFiles(files: File[], on: OnProgress) {
       name: f.name, size: f.size, lastMod: f.lastModified,
       taken: meta.DateTimeOriginal instanceof Date ? +meta.DateTimeOriginal : undefined,
       lat: meta.latitude, lon: meta.longitude, camera: !!(meta.Make || meta.Model), png: f.type === 'image/png',
-      thumb, work, status: 0,
+      thumb: await thumb.arrayBuffer(), work: await work.arrayBuffer(), status: 0,
     });
   }
 }
@@ -117,9 +117,10 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
     const r = await db.photos.get(id);
     if (!r) continue;
     localStorage.setItem(RUN_KEY, String(id));
-    const { data } = await ocr.recognize(r.work ?? r.thumb);
+    const thumb = asBlob(r.thumb);
+    const { data } = await ocr.recognize(asBlob(r.work ?? r.thumb));
     const text = data.confidence >= OCR_MIN_CONFIDENCE ? data.text.replace(/\n{2,}/g, '\n').trim() : '';
-    const emb = await m.embedImage(r.thumb);
+    const emb = await m.embedImage(thumb);
     const lower = text.toLocaleLowerCase('tr');
     const c = classify(L, emb, lower, m.dot);
     if (c.cat) caught++;
@@ -129,7 +130,7 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
       source: sourceOf(lower, r.camera, r.png), title: titleOf(text, c.sub),
     } as any);
     localStorage.removeItem(RUN_KEY);
-    on({ stage: 'analyze', done: i + 1, total: ids.length, caught, last: { thumb: r.thumb, cat: c.cat } });
+    on({ stage: 'analyze', done: i + 1, total: ids.length, caught, last: { thumb, cat: c.cat } });
   }
   on({ stage: 'done', done: ids.length, total: ids.length, caught });
 }

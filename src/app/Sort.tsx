@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { Fish } from './Lake';
+import { CatIcon } from './Ornaments';
 import { stageLeap } from './Stage';
 import { fmt, total, type Pond } from './data';
 
@@ -43,7 +43,7 @@ export function Sort({ ponds: all, onDone }: { ponds: Pond[]; onDone: () => void
       <ul class="sort-list">
         {cats.map((c) => (
           <li style={{ '--c': c.color }}>
-            <Fish color={c.color} class="pond-fish" />
+            <CatIcon cat={c.id} color={c.color} class="pond-fish" />
             <span class="pond-name">{c.name}</span>
             {/* key changes on every landing, so the seal replays its stamp animation */}
             <span class="hanko" key={counts[c.id] ?? 0}>{counts[c.id] ?? 0}</span>

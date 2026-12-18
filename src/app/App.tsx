@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import { Fish } from './Lake';
+import { CatIcon, Frame } from './Ornaments';
 import { Stage, stageCatch, type StageStation } from './Stage';
 import { Ask, AskBar } from './Ask';
 import { Sort } from './Sort';
@@ -17,7 +17,11 @@ const BACK_LABEL: Partial<Record<Screen, string>> = { ask: 'Sonuçlara dön', re
 const STATION: Record<Screen, StageStation> = {
   welcome: 'wide', scan: 'net', sort: 'baskets', summary: 'sky', ask: 'float', review: 'off', detail: 'off',
 };
-const STAGE_H: Record<StageStation, string> = { wide: '62svh', net: '56svh', baskets: '50svh', float: '44svh', sky: '30svh', off: '0px' };
+// Frame color per screen: neighbouring screens differ, so each transition reads as a new page.
+const FRAME: Record<Screen, string> = {
+  welcome: 'var(--ai)', scan: 'var(--shu)', sort: 'var(--moss)', summary: 'var(--sumi)', ask: 'var(--ai)', review: 'var(--moss)', detail: 'var(--shu)',
+};
+const STAGE_H: Record<StageStation, string> = { wide: '62svh', net: '84svh', baskets: '50svh', float: '44svh', sky: '30svh', off: '0px' };
 
 export function App() {
   const [screen, setScreen] = useState<Screen | null>(null);
@@ -64,6 +68,7 @@ export function App() {
   return (
     <main class="screen" style={{ '--stage-h': STAGE_H[STATION[screen]] }}>
       <Stage station={STATION[screen]} busy={screen === 'scan'} />
+      <Frame color={FRAME[screen]} />
       {toast && <p class="toast" role="status">{toast}</p>}
       {screen === 'welcome' && <Welcome onPick={scan} />}
       {screen === 'scan' && <Scan files={files} onDone={async () => { await refresh(); setScreen('sort'); }} />}
@@ -113,7 +118,6 @@ function Welcome({ onPick }: { onPick: (f: File[]) => void }) {
         <h1>Ekran görüntülerinde saklı olanı yakala</h1>
         <p>Kaydettiğin yerleri, etkinlikleri, ders notlarını ve aktiviteleri bulur, kendi göllerine ayırır. Fotoğrafların telefonundan çıkmaz.</p>
         <PickButton class="primary" onPick={onPick}>Fotoğrafları seç</PickButton>
-        <p class="note">İlk taramada yapay zekâ modeli bir kez indirilir (yaklaşık 150 MB). Wi-Fi önerilir.</p>
       </section>
     </>
   );
@@ -146,18 +150,20 @@ function Scan({ files, onDone }: { files: File[] | null; onDone: () => void }) {
   const done = p.stage === 'done';
   const pct = p.stage === 'models' ? p.pct ?? 0 : p.total ? p.done / p.total : 1;
   const status = {
-    import: `Fotoğraflar alınıyor: ${fmt(p.done)} / ${fmt(p.total)}`,
-    models: `Yapay zekâ modeli hazırlanıyor: %${Math.round(pct * 100)}`,
-    analyze: `${fmt(p.total)} görselden ${fmt(p.done)} tanesi tarandı`,
+    import: `Fotoğraflar alınıyor, ${fmt(p.done)} / ${fmt(p.total)}`,
+    models: `Hazırlanıyor, %${Math.round(pct * 100)}`,
+    analyze: `${fmt(p.done)} / ${fmt(p.total)} tarandı`,
     done: `${fmt(p.total)} görsel tarandı`,
   }[p.stage];
 
   return (
     <>
-      <section class="copy" aria-live="polite">
+      <section class="scan-card" aria-live="polite">
         <p class="count"><strong>{fmt(p.caught)}</strong> anı yakalandı</p>
+        <div class="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct * 100)}>
+          <span style={{ width: `${pct * 100}%` }} />
+        </div>
         <p class="meta">{status}</p>
-        <div class="bar"><span style={{ width: `${pct * 100}%` }} /></div>
         {error ? (
           <>
             <p class="note">Tarama durdu: {error}</p>
@@ -165,9 +171,7 @@ function Scan({ files, onDone }: { files: File[] | null; onDone: () => void }) {
           </>
         ) : done ? (
           <button class="primary" onClick={onDone}>Sonuçları gör</button>
-        ) : (
-          <p class="note">Uygulama açık kaldıkça tarama sürer. Kapatırsan kaldığı yerden devam eder.</p>
-        )}
+        ) : null}
       </section>
     </>
   );
@@ -204,7 +208,7 @@ function Summary({ items, pending, onPick, onResume, onAsk, onReview, onClear }:
         <div class="ponds">
           {ponds.map((c) => (
             <section class="pond" style={{ '--c': c.color }}>
-              <div class="pond-top"><Fish color={c.color} class="pond-fish" /><span class="hanko">{total(c)}</span></div>
+              <div class="pond-top"><CatIcon cat={c.id} color={c.color} class="pond-fish" /><span class="hanko">{total(c)}</span></div>
               <h2>{c.name}</h2>
               <ul>{c.items.filter((i) => i.count).map((i) => <li>{i.name}<span>{i.count}</span></li>)}</ul>
             </section>
