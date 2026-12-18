@@ -124,9 +124,12 @@ function Welcome({ onPick }: { onPick: (f: File[]) => void }) {
   return (
     <>
       <section class="copy welcome">
-        <WelcomeArt />
-        <Seal />
-        <h1>Ekran görüntülerinde saklı olanı yakala</h1>
+        {/* seal and headline on the left; the scroll hangs beside them, centered on the pair */}
+        <div class="welcome-head">
+          <Seal />
+          <h1>Ekran görüntülerinde saklı olanı yakala</h1>
+          <WelcomeArt />
+        </div>
         <p>Kaydettiğin yerleri, etkinlikleri, ders notlarını, aktiviteleri, kariyer fırsatlarını ve alışverişlerini bulur, kendi göllerine ayırır. Fotoğrafların telefonundan çıkmaz.</p>
         <PickButton class="primary" onPick={onPick}>Fotoğrafları seç</PickButton>
       </section>
