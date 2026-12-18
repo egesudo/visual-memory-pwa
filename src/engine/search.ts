@@ -31,13 +31,18 @@ export async function searchPhotos(q: string, items: Item[]): Promise<SearchResu
   const matched = DICT.filter(([tr]) => tr.split(' ').every((part) => words.some((w) => w.startsWith(part) || part.startsWith(stem(w)))));
   const en = matched.map(([, e]) => e);
 
+  const inRange = (m: Item) => !when || (new Date(m.date) >= when.range[0] && new Date(m.date) < when.range[1]);
+  if (when && !words.length) {
+    const hits = items.filter(inRange).sort((a, b) => +new Date(b.date) - +new Date(a.date)).slice(0, 30);
+    return { hits, what: [], when: when.label };
+  }
   const { embedTexts, dot } = await import('./models');
   const [qe] = await embedTexts([en.length ? `a photo of ${en.join(' ')}` : q]);
   const embs = new Map<number, Float32Array | undefined>();
   await db.photos.where('status').equals(1).each((r) => { embs.set(r.id!, r.emb); });
 
   const scored = items
-    .filter((m) => !when || (new Date(m.date) >= when.range[0] && new Date(m.date) < when.range[1]))
+    .filter(inRange)
     .map((m) => {
       const emb = embs.get(m.id);
       const sem = emb ? dot(qe, emb) : 0;
@@ -50,7 +55,7 @@ export async function searchPhotos(q: string, items: Item[]): Promise<SearchResu
 ;
   const best = Math.max(0, ...scored.map((h) => h.sem));
   const hits = scored
-    .filter((h) => h.kw > 0 || (h.sem >= SEM_MIN && h.sem >= best - SEM_NEAR)) // tags only help the order
+    .filter((h) => h.kw > 0 || (!!h.m.cat && h.sem >= SEM_MIN && h.sem >= best - SEM_NEAR)) // tags only help the order
     .sort((a, b) => b.score - a.score)
     .slice(0, 30)
     .map((h) => h.m);

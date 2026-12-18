@@ -11,7 +11,7 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export type Station = 'wide' | 'net' | 'baskets' | 'float' | 'sky';
 const STATIONS: Record<Station, { pos: THREE.Vector3; look: THREE.Vector3; follow?: boolean }> = {
   wide: { pos: V(0, 2.4, 9.5), look: V(0, 1.0, 0) },     // welcome
-  net: { pos: V(1.0, 2.5, 6.4), look: V(0.7, 0.35, -0.2) }, // scanning: cards fall, koi swim into the net
+  net: { pos: V(0.85, 2.8, 7.6), look: V(0.6, 0.4, -0.2) }, // scanning: cards fall, koi swim into the net
   baskets: { pos: V(2.1, 2.1, 3.7), look: V(1.0, 0.45, 0.2) }, // sorting: koi leap from the net into the four baskets
   float: { pos: V(3.0, 1.7, 0.9), look: V(0, 0, 0), follow: true }, // AI answer: float close-up
   sky: { pos: V(0, 3.4, 10.5), look: V(0, 2.6, -6) },    // summary header band

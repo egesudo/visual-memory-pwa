@@ -53,7 +53,7 @@ export async function importFiles(files: File[], on: OnProgress) {
 interface Labels {
   subs: { cat: CategoryId; sub: string; kw?: RegExp; embs: Float32Array[] }[];
   other: Float32Array[];
-  vocab: { tr: string; emb: Float32Array }[];
+  vocab: { tr: string; en: string; emb: Float32Array }[];
 }
 let labelsP: Promise<Labels> | undefined;
 function labels(embedTexts: (t: string[]) => Promise<Float32Array[]>) {
@@ -65,10 +65,20 @@ function labels(embedTexts: (t: string[]) => Promise<Float32Array[]>) {
     return {
       subs: subs.map((s) => ({ cat: s.cat, sub: s.sub, kw: s.kw, embs: s.prompts.map(() => e[k++]) })),
       other: OTHER_PROMPTS.map(() => e[k++]),
-      vocab: VOCAB.map(([tr]) => ({ tr, emb: e[k++] })),
+      vocab: VOCAB.map(([tr, en]) => ({ tr, en, emb: e[k++] })),
     };
   })());
 }
+
+/** Tags that fit each sub-category (only names from VOCAB count). */
+const SUB_TAGS: Record<string, string[]> = {
+  'Kafeler': ['kafe', 'kahve', 'tatlı'], 'Restoranlar': ['restoran', 'yemek', 'tatlı'], 'Barlar': ['kokteyl', 'bira'],
+  'Müzeler': ['müze', 'tablo', 'bilet'], 'Doğa ve manzara': ['manzara', 'deniz', 'dağ', 'orman', 'plaj', 'gün batımı', 'çiçek'],
+  'Konserler': ['konser', 'sahne', 'afiş', 'bilet'], 'Sergiler': ['tablo', 'afiş'], 'Tiyatro': ['tiyatro', 'sahne', 'bilet'],
+  'Pazar ve festival': ['pazar'], 'Ders notları': ['not'], 'Kod': ['kod'], 'Slaytlar': ['slayt'], 'Kitap sayfaları': ['kitap'],
+  'Spor': ['spor', 'bisiklet'], 'Yürüyüş': ['yürüyüş', 'harita', 'orman', 'dağ'], 'Seyahat': ['uçak', 'şehir', 'plaj'],
+  'Alışveriş': ['ayakkabı', 'sneaker', 'kıyafet'],
+};
 
 function classify(L: Labels, emb: Float32Array, text: string, dot: (a: Float32Array, b: Float32Array) => number) {
   let best = { score: -1, cat: null as CategoryId | null, sub: '' };
@@ -78,11 +88,13 @@ function classify(L: Labels, emb: Float32Array, text: string, dot: (a: Float32Ar
   }
   const other = Math.max(...L.other.map((e) => dot(e, emb)));
   if (other > best.score || best.score < MIN_CATEGORY) best = { score: other, cat: null, sub: '' };
-  const tags = L.vocab.map((v) => ({ tr: v.tr, s: dot(v.emb, emb) }))
-    .filter((t) => t.s >= MIN_TAG).sort((a, b) => b.s - a.s);
-  // Keep only tags close to the strongest one: text-heavy screenshots score every "document" word alike.
+  const tags = L.vocab.map((v) => ({ ...v, s: dot(v.emb, emb) })).filter((t) => t.s >= MIN_TAG).sort((a, b) => b.s - a.s);
   const top = tags[0]?.s ?? 0;
-  return { cat: best.cat, sub: best.sub, tags: tags.filter((t) => t.s >= top - 0.015).slice(0, 4).map((t) => t.tr), score: Math.round(best.score * 1000) / 1000 };
+  const wordy = text.replace(/\s+/g, '').length >= 20;
+  const fits = (t: { tr: string; en: string }) =>
+    text.includes(t.tr.slice(0, Math.max(4, t.tr.length - 2))) || text.includes(t.en) || !!SUB_TAGS[best.sub]?.includes(t.tr);
+  const kept = tags.filter((t) => (wordy ? fits(t) : t.s >= top - 0.015)).slice(0, 4).map((t) => t.tr);
+  return { cat: best.cat, sub: best.sub, tags: kept, score: Math.round(best.score * 1000) / 1000 };
 }
 
 function sourceOf(text: string, camera: boolean, png: boolean) {

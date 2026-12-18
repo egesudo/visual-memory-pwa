@@ -93,7 +93,7 @@ await page.getByText('Özete dön').click().catch(() => {});
 await page.waitForTimeout(1200);
 
 r.searches = [];
-for (const q of ['konser', 'kahve', 'kod', 'yürüyüş', 'müze', 'geçen ay']) {
+for (const q of ['konser', 'kahve', 'kod', 'yürüyüş', 'müze', 'geçen ay', 'bugün']) {
   await page.fill('.askbar input', q);
   await page.click('.askbar button');
   await page.waitForFunction(() => document.querySelector('.results, .empty'), null, { timeout: 60000 }).catch(() => {});

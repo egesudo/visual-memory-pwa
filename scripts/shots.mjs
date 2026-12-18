@@ -38,7 +38,7 @@ if (process.argv[4] === 'app') {
     const [style, station = 'wide', demo = '', h = '844'] = item.split(':'); // h: stage height in the app, e.g. 422
     await page.setViewportSize({ width: 390, height: +h });
     await page.goto(`${base}/lab.html?style=${style}&station=${station}&demo=${demo}`);
-    await page.waitForTimeout(demo ? 3300 : 4500);
+    await page.waitForTimeout(+(process.env.WAIT ?? (demo ? 3300 : 4500))); // WAIT=ms on a slow machine
     if (h !== '844') await page.evaluate(() => { const p = document.getElementById('styles').parentElement; p.style.visibility = 'hidden'; }); // short shots: hide the panel
     const file = `shots/lab-${style}-${station}${demo ? '-' + demo : ''}-${h}.png`;
     await page.screenshot({ path: file });
