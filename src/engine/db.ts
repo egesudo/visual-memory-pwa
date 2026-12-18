@@ -11,6 +11,8 @@ export interface PhotoRec {
   status: 0 | 1;                  // 0 = waiting, 1 = analyzed
   ocr?: string; emb?: Float32Array; title?: string; desc?: string;
   cat?: CategoryId | null; sub?: string; source?: string; tags?: string[]; kept?: 0 | 1;
+  score?: number; margin?: number; // match strength, and how sure the category choice was (near copies follow the surer)
+  perf?: { ocr: number; clip: number; total: number }; // ms per photo, for speed tuning
 }
 
 export const db = new Dexie('visual-memory') as Dexie & { photos: Table<PhotoRec, number> };

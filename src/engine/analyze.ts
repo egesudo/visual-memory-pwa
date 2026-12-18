@@ -4,12 +4,16 @@ import { db, asBlob } from './db';
 import { categories, OTHER_PROMPTS, SUB_TAGS, VOCAB, type CategoryId } from '../app/data';
 
 // Tuning values: CLIP cosine scores usually sit between 0.15 and 0.35. Adjust after real-phone tests.
-const MIN_CATEGORY = 0.2;
-const OTHER_MARGIN = 0.01; // "not a memory" must win clearly, so real photos are not thrown out on a tie
+const MIN_CATEGORY = 0.2; // the best concept must at least look like this much of a match
+const LOGIT_SCALE = 100; // CLIP's own temperature: turns cosine scores into probabilities
 const PHOTO_TIMEOUT = 45000; // ms: a photo that hangs (e.g. iOS paused the app) is skipped, not waited on forever
 const MIN_TAG = 0.22;
-const OCR_MIN_CONFIDENCE = 55;
-const KW_BOOST = 0.04; // words read in the photo (e.g. "müze") outweigh a close visual match
+const OCR_MIN_CONFIDENCE = 40; // whole-page confidence; screenshots score 80+, text-free photos give noise below 40
+const OCR_MAX_SIDE = 1400; // px: enough for screen text, about half the pixels of the detail copy
+const KW_BOOST = 0.04; // words read in the photo (e.g. "müze"): ×55 in probability for that sub-category
+const TWIN_SIM = 0.92; // image similarity at which two photos count as near copies of each other
+// Each concept is framed both ways and averaged, so a screenshot is not pulled toward concepts that say "screenshot".
+const TEMPLATES = ['a photo of {}.', 'a phone screenshot showing {}.'];
 const RUN_KEY = 'vm-analyzing';
 
 export interface Progress {
@@ -57,40 +61,87 @@ export async function importFiles(files: File[], on: OnProgress) {
 }
 
 interface Labels {
-  subs: { cat: CategoryId; sub: string; kw?: RegExp; embs: Float32Array[] }[];
+  subs: { cat: CategoryId; sub: string; kw?: RegExp; embs: Float32Array[] }[]; // embs: one per concept
   other: Float32Array[];
   vocab: { tr: string; en: string; emb: Float32Array }[];
 }
 let labelsP: Promise<Labels> | undefined;
+/** "konser" also matches "konserler", but "km" no longer matches inside "ekmek": keywords match at word starts. */
+const atWordStart = (re: RegExp) => new RegExp(`(?:^|[^\\p{L}\\d])(?:${re.source})`, 'u');
+
+/** Mean of the normalized embeddings of one concept's framings, normalized again. */
+function blend(v: Float32Array[]) {
+  const out = new Float32Array(v[0].length);
+  for (const e of v) for (let i = 0; i < out.length; i++) out[i] += e[i];
+  let n = 0;
+  for (const x of out) n += x * x;
+  n = Math.sqrt(n) || 1;
+  return out.map((x) => x / n);
+}
+
+// Label embeddings depend only on the texts: computed once, then kept on the phone (≈150 texts less per scan).
+const LABEL_CACHE = 'vm-labels';
+const pack = (v: Float32Array[]) => { const b = new Uint8Array(v.length * v[0].length * 4); v.forEach((e, i) => b.set(new Uint8Array(e.buffer, e.byteOffset, e.byteLength), i * e.byteLength)); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
+const unpack = (s: string, n: number) => { const b = Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); const f = new Float32Array(b.buffer); const d = f.length / n; return Array.from({ length: n }, (_, i) => f.slice(i * d, (i + 1) * d)); };
+async function embedCached(texts: string[], embedTexts: (t: string[]) => Promise<Float32Array[]>) {
+  const key = texts.join('|');
+  try {
+    const c = JSON.parse(localStorage.getItem(LABEL_CACHE) ?? 'null');
+    if (c?.key === key) return unpack(c.data, texts.length);
+  } catch { /* unreadable cache: recompute */ }
+  // In chunks: each call stays far below the worker's 45 s limit, even on a slow phone.
+  const e: Float32Array[] = [];
+  for (let i = 0; i < texts.length; i += 32) e.push(...await embedTexts(texts.slice(i, i + 32)));
+  try { localStorage.setItem(LABEL_CACHE, JSON.stringify({ key, data: pack(e) })); } catch { /* storage full: fine */ }
+  return e;
+}
+
 function labels(embedTexts: (t: string[]) => Promise<Float32Array[]>) {
   return (labelsP ??= (async () => {
     const subs = categories.flatMap((c) => c.subs.map((s) => ({ cat: c.id, sub: s.name, kw: s.kw, prompts: s.prompts })));
-    const texts = [...subs.flatMap((s) => s.prompts), ...OTHER_PROMPTS, ...VOCAB.map(([, en]) => `a photo of ${en}`)];
-    const e = await embedTexts(texts);
+    const framed = (concepts: string[]) => concepts.flatMap((c) => TEMPLATES.map((t) => t.replace('{}', c)));
+    const texts = [...subs.flatMap((s) => framed(s.prompts)), ...framed(OTHER_PROMPTS), ...VOCAB.map(([, en]) => `a photo of ${en}`)];
+    const e = await embedCached(texts, embedTexts);
     let k = 0;
+    const take = () => blend(TEMPLATES.map(() => e[k++]));
     return {
-      subs: subs.map((s) => ({ cat: s.cat, sub: s.sub, kw: s.kw, embs: s.prompts.map(() => e[k++]) })),
-      other: OTHER_PROMPTS.map(() => e[k++]),
+      subs: subs.map((s) => ({ cat: s.cat, sub: s.sub, kw: s.kw && atWordStart(s.kw), embs: s.prompts.map(take) })),
+      other: OTHER_PROMPTS.map(take),
       vocab: VOCAB.map(([tr, en]) => ({ tr, en, emb: e[k++] })),
     };
-  })());
+  })().catch((err) => { labelsP = undefined; throw err; }));
 }
 
+/**
+ * The category is decided as a whole: every sub-category's match becomes a probability (softmax, like CLIP's own
+ * zero-shot), and the probabilities are summed per category. A category that several of its sub-categories
+ * support beats a single lucky match, so near-identical photos land in the same place.
+ */
 function classify(L: Labels, emb: Float32Array, text: string, dot: (a: Float32Array, b: Float32Array) => number) {
-  let best = { score: -1, cat: null as CategoryId | null, sub: '' };
-  for (const s of L.subs) {
-    const score = Math.max(...s.embs.map((e) => dot(e, emb))) + (s.kw?.test(text) ? KW_BOOST : 0);
-    if (score > best.score) best = { score, cat: s.cat, sub: s.sub };
-  }
+  const subs = L.subs.map((s) => {
+    const look = Math.max(...s.embs.map((e) => dot(e, emb)));
+    return { ...s, look, score: look + (s.kw?.test(text) ? KW_BOOST : 0) };
+  });
   const other = Math.max(...L.other.map((e) => dot(e, emb)));
-  if (other > best.score + OTHER_MARGIN || best.score < MIN_CATEGORY) best = { score: other, cat: null, sub: '' };
+  const peak = Math.max(other, ...subs.map((s) => s.score));
+  const w = subs.map((s) => Math.exp((s.score - peak) * LOGIT_SCALE)), wOther = Math.exp((other - peak) * LOGIT_SCALE);
+  const sum = w.reduce((a, b) => a + b, wOther);
+  const byCat = new Map<CategoryId, number>();
+  subs.forEach((s, i) => byCat.set(s.cat, (byCat.get(s.cat) ?? 0) + w[i] / sum));
+  const ranked = [...byCat].sort((a, b) => b[1] - a[1]);
+  const [cat, p] = ranked[0], pOther = wOther / sum;
+  const inCat = subs.filter((s) => s.cat === cat).sort((a, b) => b.score - a.score)[0];
+  let best = { score: inCat.look, cat: cat as CategoryId | null, sub: inCat.sub };
+  if (pOther >= p || inCat.look < MIN_CATEGORY) best = { score: other, cat: null, sub: '' };
+  // How sure the decision is (probability lead over the runner-up): near copies follow the surer one.
+  const margin = Math.round((best.cat ? p - Math.max(ranked[1]?.[1] ?? 0, pOther) : pOther - p) * 1000) / 1000;
   const tags = L.vocab.map((v) => ({ ...v, s: dot(v.emb, emb) })).filter((t) => t.s >= MIN_TAG).sort((a, b) => b.s - a.s);
   const top = tags[0]?.s ?? 0;
   const wordy = text.replace(/\s+/g, '').length >= 20;
   const fits = (t: { tr: string; en: string }) =>
     text.includes(t.tr.slice(0, Math.max(4, t.tr.length - 2))) || text.includes(t.en) || !!SUB_TAGS[best.sub]?.includes(t.tr);
   const kept = tags.filter((t) => (wordy ? fits(t) : t.s >= top - 0.015)).slice(0, 4).map((t) => t.tr);
-  return { cat: best.cat, sub: best.sub, tags: kept, score: Math.round(best.score * 1000) / 1000 };
+  return { cat: best.cat, sub: best.sub, tags: kept, score: Math.round(best.score * 1000) / 1000, margin };
 }
 
 function sourceOf(text: string, camera: boolean, png: boolean) {
@@ -108,6 +159,20 @@ function titleOf(ocr: string, date: number) {
   }
   const line = lines.find((l) => l.length >= 6 && l.length <= 48 && words(l) >= 2) ?? lines.find((l) => l.length >= 5 && l.length <= 48);
   return line ?? `${new Date(date).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })} fotoğrafı`;
+}
+
+/** A smaller copy for reading text: screen text stays legible, and OCR time follows the pixel count. */
+async function ocrInput(work: Blob) {
+  const bmp = await createImageBitmap(work);
+  const s = Math.min(1, OCR_MAX_SIDE / Math.max(bmp.width, bmp.height));
+  if (s === 1) { bmp.close(); return work; }
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  const b = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/jpeg', 0.9));
+  c.width = c.height = 0;
+  return b ?? work;
 }
 
 const withTimeout = <T,>(p: Promise<T>, ms: number) =>
@@ -152,6 +217,9 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
   await m.loadClip((pct) => on({ stage: 'models', done: 0, total: ids.length, caught, pct }));
   let ocr = await m.getOcr();
   const L = await labels(m.embedTexts);
+  // Photos analyzed so far (this scan and earlier ones): a near copy of one of them follows the surer decision.
+  const seen: { emb: Float32Array; cat: CategoryId | null; sub: string; margin: number }[] = [];
+  await db.photos.where('status').equals(1).each((p) => { if (p.emb && typeof p.margin === 'number') seen.push({ emb: p.emb, cat: p.cat ?? null, sub: p.sub ?? '', margin: p.margin }); });
 
   for (const [i, id] of ids.entries()) {
     if (stopped()) return;
@@ -160,14 +228,20 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
     if (!r) continue;
     localStorage.setItem(RUN_KEY, String(id));
     const thumb = asBlob(r.thumb);
-    let text = '';
-    try { // reading text is a bonus: if it fails, the photo is still sorted by what it shows
-      const { data } = await withTimeout(ocr.recognize(asBlob(r.work ?? r.thumb)), PHOTO_TIMEOUT);
-      if (data.confidence >= OCR_MIN_CONFIDENCE) text = data.text.replace(/\n{2,}/g, '\n').trim();
-    } catch { m.resetOcr(); ocr = await m.getOcr(); }
+    const t0 = performance.now();
+    let t1 = t0, t2 = t0;
+    // Reading text (Tesseract worker) and looking at the picture (CLIP worker) run at the same time.
+    const read = (async () => {
+      try { // reading text is a bonus: if it fails, the photo is still sorted by what it shows
+        const { data } = await withTimeout(ocr.recognize(await ocrInput(asBlob(r.work ?? r.thumb))), PHOTO_TIMEOUT);
+        return data.confidence >= OCR_MIN_CONFIDENCE ? data.text.replace(/\n{2,}/g, '\n').trim() : '';
+      } catch { m.resetOcr(); ocr = await m.getOcr(); return ''; } finally { t1 = performance.now(); }
+    })();
+    const look = embedPhoto(m.embedImage, thumb).finally(() => { t2 = performance.now(); });
+    const text = await read;
     let emb: Float32Array;
     try {
-      emb = await embedPhoto(m.embedImage, thumb);
+      emb = await look;
     } catch { // this photo cannot be analyzed: keep it, uncategorized, and go on with the rest
       await db.photos.update(id, { status: 1, cat: null, sub: '', tags: [], kept: 1, ocr: text,
         title: titleOf(text, r.taken ?? r.lastMod), desc: 'Bu fotoğraf analiz edilemedi.', source: sourceOf(text.toLocaleLowerCase('tr'), r.camera, r.png) } as any);
@@ -175,12 +249,17 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
       on({ stage: 'analyze', done: i + 1, total: ids.length, caught });
       continue;
     }
+    const perf = { ocr: Math.round(t1 - t0), clip: Math.round(t2 - t0), total: Math.round(performance.now() - t0) }; // ms, for tuning speed
     const lower = text.toLocaleLowerCase('tr');
     const c = classify(L, emb, lower, m.dot);
+    let twin: (typeof seen)[number] | undefined, twinSim = TWIN_SIM;
+    for (const p of seen) { const sim = m.dot(p.emb, emb); if (sim >= twinSim) { twin = p; twinSim = sim; } }
+    if (twin && twin.margin > c.margin && twin.cat !== c.cat) Object.assign(c, { cat: twin.cat, sub: twin.sub, margin: twin.margin });
+    seen.push({ emb, cat: c.cat, sub: c.sub, margin: c.margin });
     if (c.cat) caught++;
     const desc = (c.tags.length ? `Öne çıkanlar: ${c.tags.join(', ')}.` : 'Belirgin bir öğe bulunamadı.') + (text ? ' Görselde okunabilir yazı var.' : '');
     await db.photos.update(id, {
-      status: 1, ocr: text, emb, ...c, desc, kept: 1,
+      status: 1, ocr: text, emb, ...c, desc, kept: 1, perf,
       source: sourceOf(lower, r.camera, r.png), title: titleOf(text, r.taken ?? r.lastMod),
     } as any);
     localStorage.removeItem(RUN_KEY);

@@ -16,7 +16,8 @@ const DATE_PHRASES: [RegExp, string, (d: Date) => [Date, Date]][] = [
   [/bugün/, 'Bugün', (d) => [new Date(d.getFullYear(), d.getMonth(), d.getDate()), new Date(+d + 864e5)]],
 ];
 const DICT = [...VOCAB, ...QUERY_EXTRA];
-const stem = (w: string) => w.slice(0, Math.min(w.length, Math.max(4, w.length - 3)));
+// Drops Turkish suffixes but keeps at least 5 letters of longer words, so "yürüyüş" does not match "yürütmek".
+const stem = (w: string) => w.slice(0, Math.min(w.length, Math.max(w.length >= 6 ? 5 : 4, w.length - 3)));
 
 export interface SearchResult { hits: Item[]; what: string[]; when?: string }
 
