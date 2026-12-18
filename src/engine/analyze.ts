@@ -4,9 +4,10 @@ import { db, asBlob } from './db';
 import { categories, OTHER_PROMPTS, VOCAB, type CategoryId } from '../app/data';
 
 // Tuning values: CLIP cosine scores usually sit between 0.15 and 0.35. Adjust after real-phone tests.
-const MIN_CATEGORY = 0.2;
+const MIN_CATEGORY = 0.21;
 const MIN_TAG = 0.22;
 const OCR_MIN_CONFIDENCE = 55;
+const KW_BOOST = 0.04; // words read in the photo (e.g. "müze") outweigh a close visual match
 const RUN_KEY = 'vm-analyzing';
 
 export interface Progress {
@@ -72,14 +73,16 @@ function labels(embedTexts: (t: string[]) => Promise<Float32Array[]>) {
 function classify(L: Labels, emb: Float32Array, text: string, dot: (a: Float32Array, b: Float32Array) => number) {
   let best = { score: -1, cat: null as CategoryId | null, sub: '' };
   for (const s of L.subs) {
-    const score = Math.max(...s.embs.map((e) => dot(e, emb))) + (s.kw?.test(text) ? 0.03 : 0);
+    const score = Math.max(...s.embs.map((e) => dot(e, emb))) + (s.kw?.test(text) ? KW_BOOST : 0);
     if (score > best.score) best = { score, cat: s.cat, sub: s.sub };
   }
   const other = Math.max(...L.other.map((e) => dot(e, emb)));
   if (other > best.score || best.score < MIN_CATEGORY) best = { score: other, cat: null, sub: '' };
   const tags = L.vocab.map((v) => ({ tr: v.tr, s: dot(v.emb, emb) }))
-    .filter((t) => t.s >= MIN_TAG).sort((a, b) => b.s - a.s).slice(0, 4).map((t) => t.tr);
-  return { cat: best.cat, sub: best.sub, tags };
+    .filter((t) => t.s >= MIN_TAG).sort((a, b) => b.s - a.s);
+  // Keep only tags close to the strongest one: text-heavy screenshots score every "document" word alike.
+  const top = tags[0]?.s ?? 0;
+  return { cat: best.cat, sub: best.sub, tags: tags.filter((t) => t.s >= top - 0.015).slice(0, 4).map((t) => t.tr), score: Math.round(best.score * 1000) / 1000 };
 }
 
 function sourceOf(text: string, camera: boolean, png: boolean) {
@@ -88,9 +91,15 @@ function sourceOf(text: string, camera: boolean, png: boolean) {
   return png || !camera ? 'Ekran görüntüsü' : 'Kamera';
 }
 
-function titleOf(ocr: string, sub: string) {
-  const line = ocr.split('\n').map((l) => l.trim()).find((l) => l.length >= 6 && l.length <= 48 && /\p{L}{3,}.*\s.*\p{L}{3,}/u.test(l));
-  return line ?? (sub || 'Fotoğraf');
+const PRICE = /\.{3,}|\d\s*[₺£$€]|[₺£$€]\s*\d|\d+[.,]\d{2}\b/;
+function titleOf(ocr: string, date: number) {
+  const lines = ocr.split('\n').map((l) => l.trim()).filter((l) => l && !PRICE.test(l) && /\p{L}{3,}/u.test(l));
+  const words = (l: string) => l.split(/\s+/).filter((w) => /\p{L}{3,}/u.test(w)).length;
+  if (lines.length >= 2 && words(lines[0]) === 1 && words(lines[1]) === 1 && (lines[0] + lines[1]).length <= 40) {
+    return `${lines[0]} ${lines[1]}`; // a big heading wrapped onto two lines
+  }
+  const line = lines.find((l) => l.length >= 6 && l.length <= 48 && words(l) >= 2) ?? lines.find((l) => l.length >= 5 && l.length <= 48);
+  return line ?? `${new Date(date).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })} fotoğrafı`;
 }
 
 /** Analyzes every waiting photo. Survives the app being closed: waiting photos stay waiting. */
@@ -127,7 +136,7 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
     const desc = (c.tags.length ? `Öne çıkanlar: ${c.tags.join(', ')}.` : 'Belirgin bir öğe bulunamadı.') + (text ? ' Görselde okunabilir yazı var.' : '');
     await db.photos.update(id, {
       status: 1, work: undefined, ocr: text, emb, ...c, desc, kept: 1,
-      source: sourceOf(lower, r.camera, r.png), title: titleOf(text, c.sub),
+      source: sourceOf(lower, r.camera, r.png), title: titleOf(text, r.taken ?? r.lastMod),
     } as any);
     localStorage.removeItem(RUN_KEY);
     on({ stage: 'analyze', done: i + 1, total: ids.length, caught, last: { thumb, cat: c.cat } });

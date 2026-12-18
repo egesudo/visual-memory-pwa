@@ -229,7 +229,8 @@ p { margin: 0 0 20px; max-width: 34em; }
 
 /* Scan: the lake fills most of the screen; a paper card with the progress rests on its lower edge */
 .scan-card {
-  position: relative; z-index: 2; margin: -128px 20px 24px; padding: 16px 20px 14px;
+  position: fixed; z-index: 2; left: 0; right: 0; bottom: calc(22px + env(safe-area-inset-bottom));
+  width: min(100% - 40px, 440px); box-sizing: border-box; margin: 0 auto; padding: 16px 20px 14px;
   background: var(--paper); border-block: 3px solid var(--shu); border-radius: 2px;
 }
 .scan-card .count { margin: 0 0 10px; }
@@ -238,3 +239,7 @@ p { margin: 0 0 20px; max-width: 34em; }
 .scan-card .bar span { background: var(--shu); }
 .scan-card .meta { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
 .scan-card .primary, .scan-card .note { margin-top: 14px; }
+
+/* Fixed bottom bars keep clear of the frame's corner fittings */
+.askbar { padding: 10px 24px calc(14px + env(safe-area-inset-bottom)); }
+.savebar { padding: 12px 24px calc(16px + env(safe-area-inset-bottom)); }

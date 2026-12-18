@@ -4,6 +4,7 @@ import { QUERY_EXTRA, VOCAB, type Item } from '../app/data';
 
 const SEM_MIN = 0.24; // tune after real-phone tests
 const KW_WEIGHT = 0.05;
+const SEM_NEAR = 0.03; // a meaning-only match must score within this of the best match
 const STOP = ['fotoğraf', 'göster', 'bul', 'çektiğim', 'kaydettiğim', 'resim', 'görsel', 'olan', 'için'];
 
 const DATE_PHRASES: [RegExp, string, (d: Date) => [Date, Date]][] = [
@@ -15,7 +16,7 @@ const DATE_PHRASES: [RegExp, string, (d: Date) => [Date, Date]][] = [
   [/bugün/, 'Bugün', (d) => [new Date(d.getFullYear(), d.getMonth(), d.getDate()), new Date(+d + 864e5)]],
 ];
 const DICT = [...VOCAB, ...QUERY_EXTRA];
-const stem = (w: string) => w.slice(0, Math.max(3, w.length - 3));
+const stem = (w: string) => w.slice(0, Math.min(w.length, Math.max(4, w.length - 3)));
 
 export interface SearchResult { hits: Item[]; what: string[]; when?: string }
 
@@ -35,16 +36,21 @@ export async function searchPhotos(q: string, items: Item[]): Promise<SearchResu
   const embs = new Map<number, Float32Array | undefined>();
   await db.photos.where('status').equals(1).each((r) => { embs.set(r.id!, r.emb); });
 
-  const hits = items
+  const scored = items
     .filter((m) => !when || (new Date(m.date) >= when.range[0] && new Date(m.date) < when.range[1]))
     .map((m) => {
       const emb = embs.get(m.id);
       const sem = emb ? dot(qe, emb) : 0;
-      const hay = `${m.title} ${m.ocr ?? ''} ${m.tags.join(' ')} ${m.sub}`.toLocaleLowerCase('tr');
+      const hay = `${m.title} ${m.ocr ?? ''} ${m.sub}`.toLocaleLowerCase('tr');
+      const tagHay = m.tags.join(' ').toLocaleLowerCase('tr');
       const kw = words.filter((w) => hay.includes(stem(w))).length;
-      return { m, sem, kw, score: sem + KW_WEIGHT * kw };
+      const tag = words.filter((w) => tagHay.includes(stem(w))).length;
+      return { m, sem, kw, tag, score: sem + KW_WEIGHT * (kw + 0.5 * tag) };
     })
-    .filter((h) => h.kw > 0 || h.sem >= SEM_MIN)
+;
+  const best = Math.max(0, ...scored.map((h) => h.sem));
+  const hits = scored
+    .filter((h) => h.kw > 0 || (h.sem >= SEM_MIN && h.sem >= best - SEM_NEAR)) // tags only help the order
     .sort((a, b) => b.score - a.score)
     .slice(0, 30)
     .map((h) => h.m);

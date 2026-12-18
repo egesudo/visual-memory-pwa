@@ -10,19 +10,19 @@ export const categories: Category[] = [
     { name: 'Kafeler', prompts: ['a photo of a cafe interior', 'a cup of coffee on a cafe table'], kw: /kahve|coffee|latte|espresso/ },
     { name: 'Restoranlar', prompts: ['a plate of food in a restaurant', 'a restaurant dining table'], kw: /menü|menu|restoran|restaurant|₺/ },
     { name: 'Barlar', prompts: ['cocktails at a bar', 'a bar counter at night'], kw: /kokteyl|cocktail|bira|beer|happy hour/ },
-    { name: 'Müzeler', prompts: ['a museum gallery hall', 'a historic museum building'], kw: /müze|museum/ },
+    { name: 'Müzeler', prompts: ['a museum gallery hall', 'a historic museum building', 'a museum entrance ticket'], kw: /müze|museum|ören yeri|saray/ },
     { name: 'Doğa ve manzara', prompts: ['a scenic landscape view', 'a sea view at sunset'] },
   ] },
   { id: 'events', name: 'Etkinlikler', color: 'var(--shu)', subs: [
-    { name: 'Konserler', prompts: ['a concert stage with lights', 'a concert poster'], kw: /konser|concert|bilet|ticket|tour/ },
+    { name: 'Konserler', prompts: ['a concert stage with lights', 'a concert poster'], kw: /konser|concert|canlı müzik|live music|tour|dj/ },
     { name: 'Sergiler', prompts: ['an art exhibition with paintings on walls', 'an exhibition poster'], kw: /sergi|exhibition/ },
-    { name: 'Tiyatro', prompts: ['a theater stage performance', 'a theater ticket'], kw: /tiyatro|theatre|theater|oyun/ },
+    { name: 'Tiyatro', prompts: ['a theater stage performance', 'a theater ticket'], kw: /tiyatro|theatre|theater|oyun|perde|sahne|koltuk/ },
     { name: 'Pazar ve festival', prompts: ['a street market with stalls', 'a festival crowd'], kw: /festival|pazar|market/ },
   ] },
   { id: 'lessons', name: 'Dersler', color: 'var(--sumi)', subs: [
-    { name: 'Ders notları', prompts: ['handwritten lecture notes', 'a screenshot of study notes'], kw: /ders|not|lecture|sınav|exam/ },
+    { name: 'Ders notları', prompts: ['handwritten lecture notes', 'a screenshot of study notes', 'notes written on lined notebook paper'], kw: /ders not|notlar|lecture notes|sınav|exam|ödev/ },
     { name: 'Kod', prompts: ['a screenshot of programming code', 'source code in a code editor'], kw: /[{};]|def |function|import |const |print\(/ },
-    { name: 'Slaytlar', prompts: ['a presentation slide', 'a lecture slide with bullet points'] },
+    { name: 'Slaytlar', prompts: ['a presentation slide', 'a lecture slide with a title and bullet points'], kw: /sunum|slayt|slide|hafta \d|week \d/ },
     { name: 'Kitap sayfaları', prompts: ['a page of a printed book', 'a photo of a book page'] },
   ] },
   { id: 'activities', name: 'Aktiviteler', color: 'var(--moss)', subs: [
@@ -37,6 +37,7 @@ export const categories: Category[] = [
 export const OTHER_PROMPTS = [
   'a selfie of a person', 'a photo of a pet', 'a blurry random photo',
   'a screenshot of a chat conversation', 'a photo of a receipt', 'a group photo of friends',
+  'an abstract colorful gradient', 'a plain colored background', 'a phone wallpaper', 'a meme with text',
 ];
 
 /** Turkish words → English CLIP phrases. Used for tags and for translating Turkish questions. */

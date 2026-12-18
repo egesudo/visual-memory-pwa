@@ -21,7 +21,7 @@ const STATION: Record<Screen, StageStation> = {
 const FRAME: Record<Screen, string> = {
   welcome: 'var(--ai)', scan: 'var(--shu)', sort: 'var(--moss)', summary: 'var(--sumi)', ask: 'var(--ai)', review: 'var(--moss)', detail: 'var(--shu)',
 };
-const STAGE_H: Record<StageStation, string> = { wide: '62svh', net: '84svh', baskets: '50svh', float: '44svh', sky: '30svh', off: '0px' };
+const STAGE_H: Record<StageStation, string> = { wide: '62svh', net: '100svh', baskets: '50svh', float: '44svh', sky: '30svh', off: '0px' };
 
 export function App() {
   const [screen, setScreen] = useState<Screen | null>(null);
@@ -148,10 +148,11 @@ function Scan({ files, onDone }: { files: File[] | null; onDone: () => void }) {
   }, [run]);
 
   const done = p.stage === 'done';
-  const pct = p.stage === 'models' ? p.pct ?? 0 : p.total ? p.done / p.total : 1;
+  const part = p.total ? p.done / p.total : 1;
+  const pct = { import: 0.1 * part, models: 0.1 + 0.2 * (p.pct ?? 0), analyze: 0.3 + 0.7 * part, done: 1 }[p.stage];
   const status = {
     import: `Fotoğraflar alınıyor, ${fmt(p.done)} / ${fmt(p.total)}`,
-    models: `Hazırlanıyor, %${Math.round(pct * 100)}`,
+    models: 'Hazırlanıyor',
     analyze: `${fmt(p.done)} / ${fmt(p.total)} tarandı`,
     done: `${fmt(p.total)} görsel tarandı`,
   }[p.stage];

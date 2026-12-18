@@ -38,7 +38,8 @@ void main() {
   float near = 1.0 - smoothstep(5.0, 20.0, d);
   if (uPattern > 0.5 && uPattern < 1.5) {
     vec2 p = vPos.xz * vec2(1.1, 1.4) + vec2(uTime * 0.03, uTime * 0.05);
-    col = mix(col, uLine, seigaiha(p) * 0.28 * near);
+    float aa = 1.0 - smoothstep(0.12, 0.3, max(fwidth(p.x), fwidth(p.y) * 2.0)); // pattern finer than the pixels
+    col = mix(col, uLine, seigaiha(p) * 0.28 * near * aa);
   } else if (uPattern > 1.5) {
     float wave = abs(fract(vPos.z * 0.9 + sin(vPos.x * 0.45 + uTime * 0.35) * 0.35) - 0.5);
     float stroke = smoothstep(0.035, 0.0, wave) * step(0.15, sin(vPos.x * 1.7 + vPos.z * 0.6));
