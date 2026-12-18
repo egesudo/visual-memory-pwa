@@ -1,21 +1,50 @@
-// Japanese ornaments: the screen frame with kanamono corner fittings, and one icon per category.
+// Ornaments: the floral page frame (indigo leaves, gold accents) and one icon per category.
 import type { CategoryId } from './data';
 
-/** Corner fitting (kanamono) as on a tansu chest, drawn for the top-left corner. */
-const Corner = ({ at }: { at: 'tl' | 'tr' | 'bl' | 'br' }) => (
-  <svg class={`kanamono ${at}`} viewBox="0 0 40 40" aria-hidden="true">
-    <path d="M0 0H40V6Q31 6 28 10Q25 13 20 13Q13 13 13 20Q13 25 10 28Q6 31 6 40H0Z" />
-    <circle cx="7" cy="7" r="3.2" class="rivet" />
-    <circle cx="7" cy="7" r="1.2" />
-    <circle cx="33" cy="3" r="1.2" />
-    <circle cx="3" cy="33" r="1.2" />
+// Leaf: a pointed lens, 18 long, pointing along +x from the origin.
+const LEAF = 'M0 0C4-5.5 13-5.5 18 0C13 5.5 4 5.5 0 0Z';
+const leaf = (x: number, y: number, deg: number, scale = 1, cls = '') => (
+  <path d={LEAF} class={cls} transform={`translate(${x} ${y}) rotate(${deg}) scale(${scale})`} />
+);
+
+/**
+ * Corner spray, drawn for the top-left corner: a scroll that curls at both ends, leaves fanning from it,
+ * one gold leaf and a few dots. Leaves follow the screen's color (currentColor), gold stays gold.
+ */
+export const Sprig = ({ at, class: cls = 'sprig' }: { at: 'tl' | 'tr' | 'bl' | 'br'; class?: string }) => (
+  <svg class={`${cls} ${at}`} viewBox="0 0 88 88" aria-hidden="true">
+    <path class="vine" d="M9 52C9 30 30 9 52 9M52 9c7 0 10 5 7 9c-2 3-7 2-6-2M9 52c0 7 5 10 9 7c3-2 2-7-2-6" />
+    <path class="vine thin" d="M22 66c0-8 4-14 10-17M66 22c-8 0-14 4-17 10" />
+    {leaf(16, 16, -135, 1.15)}{leaf(12, 26, -100, 1)}{leaf(26, 12, -170, 1)}
+    {leaf(22, 22, 45, 1.2)}{leaf(30, 18, 20, 0.9)}{leaf(18, 30, 70, 0.9)}
+    {leaf(40, 34, 40, 0.75, 'gold')}{leaf(34, 40, 50, 0.65, 'gold')}
+    <circle cx="62" cy="14" r="1.8" /><circle cx="68" cy="19" r="1.3" class="gold" /><circle cx="14" cy="62" r="1.8" />
+    <circle cx="19" cy="68" r="1.3" class="gold" /><circle cx="44" cy="22" r="1.2" /><circle cx="22" cy="44" r="1.2" />
   </svg>
 );
 
-/** A thin framed border around the screen; its color follows the current screen. */
-export const Frame = ({ color }: { color: string }) => (
-  <div class="frame" style={{ '--frame': color }} aria-hidden="true">
-    <Corner at="tl" /><Corner at="tr" /><Corner at="bl" /><Corner at="br" />
+/** Center ornament on the top and bottom lines: a three-leaf crown between two scrolls. */
+const Crown = ({ at }: { at: 'top' | 'bottom' }) => (
+  <svg class={`crown ${at}`} viewBox="0 0 72 22" aria-hidden="true">
+    <path class="vine" d="M30 15C22 15 18 9 11 11c-4 1-4 6 0 6M42 15C50 15 54 9 61 11c4 1 4 6 0 6M4 13H1M68 13h3" />
+    {leaf(36, 17, -90, 0.8)}{leaf(35, 16, -130, 0.6)}{leaf(37, 16, -50, 0.6)}
+    <circle cx="36" cy="18.5" r="1.4" class="gold" />
+  </svg>
+);
+
+/** Small ornament in the middle of the side lines. */
+const Knot = ({ at }: { at: 'left' | 'right' }) => (
+  <svg class={`knot ${at}`} viewBox="0 0 16 40" aria-hidden="true">
+    <path class="vine" d="M8 6c-5 3-5 8 0 10M8 34c-5-3-5-8 0-10M8 6c5 3 5 8 0 10M8 34c5-3 5-8 0-10" />
+    <path class="gold" d="M8 16l3 4-3 4-3-4z" />
+  </svg>
+);
+
+/** The page frame: a gold outer line, a colored inner line and the ornaments. Color follows the screen. */
+export const Frame = () => (
+  <div class="frame" aria-hidden="true">
+    <Sprig at="tl" /><Sprig at="tr" /><Sprig at="bl" /><Sprig at="br" />
+    <Crown at="top" /><Crown at="bottom" /><Knot at="left" /><Knot at="right" />
   </div>
 );
 

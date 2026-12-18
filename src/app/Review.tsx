@@ -9,7 +9,7 @@ interface Props {
 }
 
 export function Review({ items, onBack, onOpen, onSave, onToggle, onSetAll }: Props) {
-  const kept = items.filter((m) => m.kept).length;
+  const kept = items.filter((m) => m.kept && m.cat).length;
   return (
     <section class="review">
       <div class="ask-top"><button class="back" onClick={onBack}>Özete dön</button></div>

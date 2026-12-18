@@ -21,7 +21,7 @@ export const categories: Category[] = [
   ] },
   { id: 'lessons', name: 'Dersler', color: 'var(--sumi)', subs: [
     { name: 'Ders notları', prompts: ['handwritten lecture notes', 'a screenshot of study notes', 'notes written on lined notebook paper'], kw: /ders not|notlar|lecture notes|sınav|exam|ödev/ },
-    { name: 'Kod', prompts: ['a screenshot of programming code', 'source code in a code editor'], kw: /[{};]|def |function|import |const |print\(/ },
+    { name: 'Kod', prompts: ['a screenshot of programming code', 'source code in a code editor'], kw: /\b(function|def|import|const|let|var|return|class|public|console\.log|print\()|=>|<\/\w+>/ },
     { name: 'Slaytlar', prompts: ['a presentation slide', 'a lecture slide with a title and bullet points'], kw: /sunum|slayt|slide|hafta \d|week \d/ },
     { name: 'Kitap sayfaları', prompts: ['a page of a printed book', 'a photo of a book page'] },
   ] },
@@ -37,7 +37,7 @@ export const categories: Category[] = [
 export const OTHER_PROMPTS = [
   'a selfie of a person', 'a photo of a pet', 'a blurry random photo',
   'a screenshot of a chat conversation', 'a photo of a receipt', 'a group photo of friends',
-  'an abstract colorful gradient', 'a plain colored background', 'a phone wallpaper', 'a meme with text',
+  'an abstract colorful gradient', 'a plain colored background',
 ];
 
 /** Turkish words → English CLIP phrases. Used for tags and for translating Turkish questions. */

@@ -33,6 +33,12 @@ if (process.argv[4] === 'app') {
   await page.waitForTimeout(4500);
   await page.screenshot({ path: 'shots/app-summary.png', fullPage: true });
   console.log('saved shots/app-summary.png');
+  if (process.argv[5] === 'collection') { // then open the collection
+    await page.getByText('Koleksiyonumu aç').click();
+    await page.waitForTimeout(1200);
+    await page.screenshot({ path: 'shots/app-collection.png' });
+    console.log('saved shots/app-collection.png');
+  }
 } else {
   for (const item of list) {
     const [style, station = 'wide', demo = '', h = '844'] = item.split(':'); // h: stage height in the app, e.g. 422

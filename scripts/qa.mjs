@@ -26,13 +26,14 @@ const cases = [
   ['places', 'Doğa ve manzara', null], // 3D lake screenshot
   ['activities', 'Yürüyüş', S('#cfe3c0', 'font:700 30px sans-serif;color:#234;padding:40px;box-sizing:border-box', '<svg width="520" height="520" style="display:block"><path d="M40 480 C 150 380, 120 250, 260 220 S 400 80, 480 40" stroke="#c0392b" stroke-width="8" fill="none" stroke-dasharray="18 10"/><circle cx="40" cy="480" r="14" fill="#1d3a63"/><circle cx="480" cy="40" r="14" fill="#1d3a63"/></svg>Yürüyüş rotası: 12 km, 4 saat')],
   ['activities', 'Spor', S('#111', 'font:700 34px/1.7 sans-serif;color:#fff;padding:60px;box-sizing:border-box', '<h1 style="color:#ffb400">ANTRENMAN PROGRAMI</h1>Squat 4 x 10<br>Bench press 4 x 8<br>Deadlift 3 x 6<br>Koşu bandı 20 dk')],
-  ['places', 'Kafeler', S('#fff', 'font:20px sans-serif;color:#222', '<div style="padding:16px;font-weight:700;font-size:26px">Instagram</div><div style="padding:0 16px 10px">kahvedukkani · Takip et</div><div style="height:520px;background:linear-gradient(#8b5a3c,#d9b38c)"></div><div style="padding:16px">♥ 1.204 beğenme<br><b>kahvedukkani</b> Yeni latte art 🍂</div>')],
+  ['places', 'Kafeler', S('#fff', 'font:20px sans-serif;color:#222', '<div style="padding:16px;font-weight:700;font-size:26px">Instagram</div><div style="padding:0 16px 10px">kahvedukkani · Takip et</div><div style="height:560px;background:radial-gradient(circle at 50% 45%,#f3e6d0 0 18%,#8b5a3c 19% 24%,#d9b38c 25%)"></div><div style="padding:16px">♥ 1.204 beğenme<br><b>kahvedukkani</b> Yeni latte art 🍂</div>')],
   [null, '', S('linear-gradient(135deg,#ff9a9e,#a18cd1)', '', '')], // abstract: should be uncategorized
 ];
 
 const maker = await browser.newPage({ viewport: { width: 600, height: 800 } });
 const photos = [];
 for (const [i, [, , html]] of cases.entries()) {
+  await maker.setViewportSize(i === 13 ? { width: 450, height: 975 } : { width: 600, height: 800 }); // #13: a tall phone screenshot
   if (html) await maker.setContent(html); else { await maker.goto(base + 'lab.html?style=hybrid&station=wide'); await maker.waitForTimeout(3500); await maker.evaluate(() => document.getElementById('styles').parentElement.remove()); }
   photos.push({ name: `qa-${String(i).padStart(2, '0')}.jpg`, mimeType: 'image/jpeg', buffer: await maker.screenshot({ type: 'jpeg', quality: 85 }) });
 }
@@ -89,6 +90,10 @@ await page.waitForTimeout(1500);
 r.reviewImgs = await imgCheck();
 r.reviewIcons = await page.$$eval('.thumb-icon', (l) => l.length);
 await page.screenshot({ path: out + 'qa-4-review.png', fullPage: true });
+await page.click('.savebar button'); // save → opens the collection
+await page.waitForTimeout(1500);
+r.collection = { screen: !!(await page.$('.collection')), tiles: await page.$eval('.grid li', (l) => l.length), imgs: await imgCheck() };
+await page.screenshot({ path: out + 'qa-4b-collection.png' });
 await page.getByText('Özete dön').click().catch(() => {});
 await page.waitForTimeout(1200);
 

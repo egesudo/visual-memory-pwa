@@ -4,7 +4,9 @@ import { db, asBlob } from './db';
 import { categories, OTHER_PROMPTS, VOCAB, type CategoryId } from '../app/data';
 
 // Tuning values: CLIP cosine scores usually sit between 0.15 and 0.35. Adjust after real-phone tests.
-const MIN_CATEGORY = 0.21;
+const MIN_CATEGORY = 0.2;
+const OTHER_MARGIN = 0.01; // "not a memory" must win clearly, so real photos are not thrown out on a tie
+const PHOTO_TIMEOUT = 45000; // ms: a photo that hangs (e.g. iOS paused the app) is skipped, not waited on forever
 const MIN_TAG = 0.22;
 const OCR_MIN_CONFIDENCE = 55;
 const KW_BOOST = 0.04; // words read in the photo (e.g. "müze") outweigh a close visual match
@@ -40,7 +42,9 @@ export async function importFiles(files: File[], on: OnProgress) {
     if (await db.photos.where('[name+size+lastMod]').equals([f.name, f.size, f.lastModified]).first()) continue;
     let meta: any = {};
     try { meta = (await exifr.parse(f)) ?? {}; } catch { /* no EXIF */ }
-    const { thumb, work } = await shrink(f);
+    let shrunk;
+    try { shrunk = await shrink(f); } catch { continue; } // not an image the phone can open: skip it
+    const { thumb, work } = shrunk;
     await db.photos.add({
       name: f.name, size: f.size, lastMod: f.lastModified,
       taken: meta.DateTimeOriginal instanceof Date ? +meta.DateTimeOriginal : undefined,
@@ -87,7 +91,7 @@ function classify(L: Labels, emb: Float32Array, text: string, dot: (a: Float32Ar
     if (score > best.score) best = { score, cat: s.cat, sub: s.sub };
   }
   const other = Math.max(...L.other.map((e) => dot(e, emb)));
-  if (other > best.score || best.score < MIN_CATEGORY) best = { score: other, cat: null, sub: '' };
+  if (other > best.score + OTHER_MARGIN || best.score < MIN_CATEGORY) best = { score: other, cat: null, sub: '' };
   const tags = L.vocab.map((v) => ({ ...v, s: dot(v.emb, emb) })).filter((t) => t.s >= MIN_TAG).sort((a, b) => b.s - a.s);
   const top = tags[0]?.s ?? 0;
   const wordy = text.replace(/\s+/g, '').length >= 20;
@@ -114,6 +118,31 @@ function titleOf(ocr: string, date: number) {
   return line ?? `${new Date(date).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })} fotoğrafı`;
 }
 
+const withTimeout = <T,>(p: Promise<T>, ms: number) =>
+  Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+
+/**
+ * CLIP embedding. For tall screenshots (Instagram, TikTok…) the middle band, where the post's photo
+ * sits, is embedded too and blended in, so the app's bars and captions don't decide the category.
+ */
+async function embedPhoto(embedImage: (b: Blob) => Promise<Float32Array>, thumb: Blob) {
+  const full = await embedImage(thumb); // models.ts restarts a stuck worker after 45 s
+  const bmp = await createImageBitmap(thumb);
+  if (bmp.height < bmp.width * 1.6) { bmp.close(); return full; }
+  const y0 = Math.round(bmp.height * 0.18), h = Math.round(bmp.height * 0.55);
+  const c = document.createElement('canvas');
+  c.width = bmp.width; c.height = h;
+  c.getContext('2d')!.drawImage(bmp, 0, y0, bmp.width, h, 0, 0, bmp.width, h);
+  bmp.close();
+  const band = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/jpeg', 0.85));
+  c.width = c.height = 0;
+  if (!band) return full;
+  const mid = await embedImage(band);
+  const v = full.map((x, k) => x + mid[k]);
+  const n = Math.hypot(...v) || 1;
+  return v.map((x) => x / n);
+}
+
 /** Analyzes every waiting photo. Survives the app being closed: waiting photos stay waiting. */
 export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
   // If iOS killed the app mid-photo last time, skip that photo instead of crashing again.
@@ -129,7 +158,7 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
   const m = await import('./models');
   on({ stage: 'models', done: 0, total: ids.length, caught, pct: 0 });
   await m.loadClip((pct) => on({ stage: 'models', done: 0, total: ids.length, caught, pct }));
-  const ocr = await m.getOcr();
+  let ocr = await m.getOcr();
   const L = await labels(m.embedTexts);
 
   for (const [i, id] of ids.entries()) {
@@ -139,9 +168,21 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
     if (!r) continue;
     localStorage.setItem(RUN_KEY, String(id));
     const thumb = asBlob(r.thumb);
-    const { data } = await ocr.recognize(asBlob(r.work ?? r.thumb));
-    const text = data.confidence >= OCR_MIN_CONFIDENCE ? data.text.replace(/\n{2,}/g, '\n').trim() : '';
-    const emb = await m.embedImage(thumb);
+    let text = '';
+    try { // reading text is a bonus: if it fails, the photo is still sorted by what it shows
+      const { data } = await withTimeout(ocr.recognize(asBlob(r.work ?? r.thumb)), PHOTO_TIMEOUT);
+      if (data.confidence >= OCR_MIN_CONFIDENCE) text = data.text.replace(/\n{2,}/g, '\n').trim();
+    } catch { m.resetOcr(); ocr = await m.getOcr(); }
+    let emb: Float32Array;
+    try {
+      emb = await embedPhoto(m.embedImage, thumb);
+    } catch { // this photo cannot be analyzed: keep it, uncategorized, and go on with the rest
+      await db.photos.update(id, { status: 1, work: undefined, cat: null, sub: '', tags: [], kept: 1, ocr: text,
+        title: titleOf(text, r.taken ?? r.lastMod), desc: 'Bu fotoğraf analiz edilemedi.', source: sourceOf(text.toLocaleLowerCase('tr'), r.camera, r.png) } as any);
+      localStorage.removeItem(RUN_KEY);
+      on({ stage: 'analyze', done: i + 1, total: ids.length, caught });
+      continue;
+    }
     const lower = text.toLocaleLowerCase('tr');
     const c = classify(L, emb, lower, m.dot);
     if (c.cat) caught++;

@@ -1,25 +1,26 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import { CatIcon, Frame } from './Ornaments';
+import { CatIcon, Frame, Sprig } from './Ornaments';
 import { Stage, stageCatch, type StageStation } from './Stage';
 import { Ask, AskBar } from './Ask';
 import { Sort } from './Sort';
 import { Review } from './Review';
 import { Detail } from './Detail';
-import { fmt, pondsOf, SOURCES, total, type Item } from './data';
+import { Collection } from './Collection';
+import { fmt, pondsOf, SOURCES, total, type CategoryId, type Item } from './data';
 import { db, loadItems, pendingCount, saveEdit } from '../engine/db';
 import { analyzeAll, importFiles, type Progress } from '../engine/analyze';
 
-type Screen = 'welcome' | 'scan' | 'sort' | 'summary' | 'ask' | 'review' | 'detail';
-const BACK_LABEL: Partial<Record<Screen, string>> = { ask: 'Sonuçlara dön', review: 'Gözden geçirmeye dön' };
+type Screen = 'welcome' | 'scan' | 'sort' | 'summary' | 'ask' | 'review' | 'detail' | 'collection';
+const BACK_LABEL: Partial<Record<Screen, string>> = { ask: 'Sonuçlara dön', review: 'Gözden geçirmeye dön', collection: 'Koleksiyona dön' };
 
 // Which part of the 3D lake each screen shows, and how tall the lake band is.
 const STATION: Record<Screen, StageStation> = {
-  welcome: 'wide', scan: 'net', sort: 'baskets', summary: 'sky', ask: 'float', review: 'off', detail: 'off',
+  welcome: 'wide', scan: 'net', sort: 'baskets', summary: 'sky', ask: 'float', review: 'off', detail: 'off', collection: 'off',
 };
 // Frame color per screen: neighbouring screens differ, so each transition reads as a new page.
 const FRAME: Record<Screen, string> = {
-  welcome: 'var(--ai)', scan: 'var(--shu)', sort: 'var(--moss)', summary: 'var(--sumi)', ask: 'var(--ai)', review: 'var(--moss)', detail: 'var(--shu)',
+  welcome: 'var(--ai)', scan: 'var(--shu)', sort: 'var(--moss)', summary: 'var(--sumi)', ask: 'var(--ai)', review: 'var(--moss)', detail: 'var(--shu)', collection: 'var(--ai)',
 };
 const STAGE_H: Record<StageStation, string> = { wide: '62svh', net: '100svh', baskets: '50svh', float: '44svh', sky: '30svh', off: '0px' };
 
@@ -33,6 +34,7 @@ export function App() {
   const [openId, setOpenId] = useState(0);
   const [back, setBack] = useState<Screen>('summary');
   const [toast, setToast] = useState('');
+  const [shelf, setShelf] = useState<CategoryId | 'all'>('all'); // collection filter to open with
 
   const refresh = async () => { setItems(await loadItems()); setPending(await pendingCount()); };
   useEffect(() => {
@@ -46,6 +48,7 @@ export function App() {
   }, [toast]);
 
   const scan = (f: File[] | null) => { setFiles(f); setScreen('scan'); };
+  const collection = (cat: CategoryId | 'all' = 'all') => { setShelf(cat); setScreen('collection'); };
   const ask = (q: string) => { setQuery(q); setReplay(true); setScreen('ask'); };
   const open = (id: number) => {
     if (screen !== 'detail') setBack(screen!);
@@ -66,23 +69,26 @@ export function App() {
 
   if (!screen) return null;
   return (
-    <main class="screen" style={{ '--stage-h': STAGE_H[STATION[screen]] }}>
+    <main class="screen" style={{ '--stage-h': STAGE_H[STATION[screen]], '--frame': FRAME[screen] }}>
       <Stage station={STATION[screen]} busy={screen === 'scan'} />
-      <Frame color={FRAME[screen]} />
+      <Frame />
       {toast && <p class="toast" role="status">{toast}</p>}
       {screen === 'welcome' && <Welcome onPick={scan} />}
       {screen === 'scan' && <Scan files={files} onDone={async () => { await refresh(); setScreen('sort'); }} />}
       {screen === 'sort' && <Sort ponds={pondsOf(items)} onDone={() => setScreen('summary')} />}
       {screen === 'summary' && (
         <Summary items={items} pending={pending} onPick={scan} onResume={() => scan(null)}
-          onAsk={ask} onReview={() => setScreen('review')} onClear={clear} />
+          onAsk={ask} onReview={() => setScreen('review')} onCollection={collection} onClear={clear} />
       )}
       {screen === 'ask' && <Ask key={query} query={query} items={items} instant={!replay} onAsk={ask} onOpen={open} onBack={() => setScreen('summary')} />}
       {screen === 'review' && (
         <Review items={items} onBack={() => setScreen('summary')} onOpen={open}
           onToggle={(id) => update((m) => m.id === id, (m) => ({ kept: !m.kept }))}
           onSetAll={(cat, kept) => update((m) => m.cat === cat, () => ({ kept }))}
-          onSave={(n) => { setToast(`${n} anı koleksiyona eklendi`); setScreen('summary'); }} />
+          onSave={(n) => { setToast(`${n} anı koleksiyona eklendi`); collection(); }} />
+      )}
+      {screen === 'collection' && (
+        <Collection key={shelf} items={items} start={shelf} onBack={() => setScreen('summary')} onOpen={open} />
       )}
       {screen === 'detail' && item && (
         <Detail item={item} items={items} backLabel={BACK_LABEL[back] ?? 'Geri'} onBack={() => setScreen(back)}
@@ -160,6 +166,7 @@ function Scan({ files, onDone }: { files: File[] | null; onDone: () => void }) {
   return (
     <>
       <section class="scan-card" aria-live="polite">
+        <Sprig at="tl" class="sprig mini" /><Sprig at="br" class="sprig mini" />
         <p class="count"><strong>{fmt(p.caught)}</strong> anı yakalandı</p>
         <div class="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct * 100)}>
           <span style={{ width: `${pct * 100}%` }} />
@@ -181,9 +188,11 @@ function Scan({ files, onDone }: { files: File[] | null; onDone: () => void }) {
 interface SummaryProps {
   items: Item[]; pending: number;
   onPick: (f: File[]) => void; onResume: () => void; onAsk: (q: string) => void; onReview: () => void; onClear: () => void;
+  onCollection: (cat?: CategoryId | 'all') => void;
 }
 
-function Summary({ items, pending, onPick, onResume, onAsk, onReview, onClear }: SummaryProps) {
+function Summary({ items, pending, onPick, onResume, onAsk, onReview, onCollection, onClear }: SummaryProps) {
+  const saved = items.filter((m) => m.kept).length;
   const ponds = pondsOf(items).filter((p) => total(p) > 0);
   const caught = ponds.reduce((s, p) => s + total(p), 0);
   const sources = SOURCES.map((name) => ({ name, count: items.filter((m) => m.cat && m.source === name).length })).filter((s) => s.count);
@@ -209,18 +218,20 @@ function Summary({ items, pending, onPick, onResume, onAsk, onReview, onClear }:
         <div class="ponds">
           {ponds.map((c) => (
             <section class="pond" style={{ '--c': c.color }}>
+              <button class="pond-open" onClick={() => onCollection(c.id)} aria-label={`${c.name} anılarını aç`} />
               <div class="pond-top"><CatIcon cat={c.id} color={c.color} class="pond-fish" /><span class="hanko">{total(c)}</span></div>
               <h2>{c.name}</h2>
               <ul>{c.items.filter((i) => i.count).map((i) => <li>{i.name}<span>{i.count}</span></li>)}</ul>
+              <span class="pond-more">Fotoğrafları gör</span>
             </section>
           ))}
         </div>
       ) : (
         <p>Bu fotoğraflarda yer, etkinlik, ders ya da aktivite bulunamadı. Başka fotoğraflar ekleyebilir ya da yine de soru sorabilirsin.</p>
       )}
-      {caught > 0 && <button class="primary" onClick={onReview}>Anıları gözden geçir</button>}
+      {saved > 0 && <button class="primary" onClick={() => onCollection()}>Koleksiyonumu aç</button>}
+      {caught > 0 && <button class="primary secondary" onClick={onReview}>Anıları gözden geçir</button>}
       <PickButton class="primary secondary" onPick={onPick}>Fotoğraf ekle</PickButton>
-      <p class="note">Sen onaylamadan hiçbir şey koleksiyonuna eklenmez.</p>
       <button class="skip" onClick={onClear}>Tüm analiz verilerini sil</button>
       <AskBar onAsk={onAsk} placeholder="Örneğin: geçen ay kahve fotoğrafları" />
     </section>
