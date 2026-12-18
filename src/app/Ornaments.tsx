@@ -80,6 +80,24 @@ const ICON: Record<CategoryId, preact.JSX.Element> = {
       <path d="M11.5 13.5Q16 10.5 20.5 13.5L19 15.5L17.5 14.2L16 15.8L14.5 14.2L13 15.5Z" class="snow" />
     </>
   ),
+  career: ( // koinobori: carp streamers, a wish for rising and success
+    <>
+      <path d="M5 3V30" fill="none" />
+      <circle cx="5" cy="2.6" r="1.6" />
+      <path d="M6 4.5Q18 3.5 24 7.5L29.5 5L27 10L29.5 15L24 12.5Q18 16.5 6 15.5Z" />
+      <path d="M11.5 6Q13.5 10 11.5 14M16.5 5.8Q18.5 10 16.5 14.2" class="rib" fill="none" />
+      <path d="M6 18Q15 17.2 20 20L24.5 18.2L22.8 22L24.5 25.8L20 24Q15 26.8 6 26Z" />
+      <path d="M11.5 19Q13 22 11.5 25" class="rib" fill="none" />
+    </>
+  ),
+  shopping: ( // furoshiki: a cloth-wrapped bundle tied on top
+    <>
+      <path d="M11 12.5Q7.5 6.5 11.5 4Q15 6 15.2 11.5ZM21 12.5Q24.5 6.5 20.5 4Q17 6 16.8 11.5Z" />
+      <path d="M5 15Q3.5 28 16 28.5Q28.5 28 27 15Q22 11.2 16 11.2Q10 11.2 5 15Z" />
+      <path d="M8.5 19Q16 23 23.5 19M8 23.5Q16 27.5 24 23.5" class="rib" fill="none" />
+      <circle cx="16" cy="11.8" r="2.2" />
+    </>
+  ),
 };
 
 /** Category icon: color fill with a sumi ink outline, like the rest of the app. */

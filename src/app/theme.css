@@ -5,6 +5,8 @@
   --ai: #1D3A63;       /* woodblock indigo: actions, places */
   --shu: #C0392B;      /* seal vermilion: seal, events */
   --moss: #6B7A45;     /* activities */
+  --fuji: #6A4C8C;     /* career: wisteria */
+  --asagi: #2E7A74;    /* shopping: pale indigo-green */
   --kincha: #C4973B;   /* gold: bobber, highlights */
   --paper: #FFFAF0;    /* lighter paper: cards, inputs */
   --line: color-mix(in srgb, var(--sumi) 18%, transparent);
@@ -109,9 +111,15 @@ p { margin: 0 0 20px; max-width: 34em; }
 .result { display: block; }
 .result-btn { display: grid; grid-template-columns: 64px 1fr; gap: 14px; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 
-/* Photo detail */
+/* Photo detail; the full-screen viewer scrolls tall screenshots and allows pinch zoom */
+.viewer { position: fixed; inset: 0; z-index: 60; overflow: auto; background: rgb(24 25 28 / .96); touch-action: pan-x pan-y pinch-zoom;
+  padding: calc(56px + env(safe-area-inset-top)) 0 calc(24px + env(safe-area-inset-bottom)); }
+.viewer img { display: block; width: 100%; height: auto; }
+.viewer .thumb-icon { width: 120px; margin: 30vh auto 0; display: block; }
+.viewer-close { position: fixed; z-index: 61; top: calc(12px + env(safe-area-inset-top)); right: 16px; padding: 8px 16px; border: 0; border-radius: 999px;
+  background: var(--paper); color: var(--sumi); font: 700 15px var(--gothic); cursor: pointer; }
 .detail { padding-bottom: 40px; }
-.photo { margin: 8px 16px 0; aspect-ratio: 4 / 3; border-radius: 4px; display: grid; place-items: center; align-content: center; gap: 8px;
+.photo { margin: 8px 16px 0; width: calc(100% - 32px); padding: 0; border: 0; cursor: zoom-in; aspect-ratio: 4 / 3; border-radius: 4px; display: grid; place-items: center; align-content: center; gap: 8px;
   background: color-mix(in srgb, var(--c) 16%, var(--washi)); font-size: 13px; color: color-mix(in srgb, var(--sumi) 60%, transparent); }
 .photo svg { width: 96px; }
 .detail-title { font-size: 26px; margin: 4px 0 16px; max-width: none; }
@@ -186,8 +194,21 @@ p { margin: 0 0 20px; max-width: 34em; }
 /* Sorting screen under the 3D baskets */
 .sort { padding-top: 16px; }
 .sort-list { list-style: none; margin: 18px 0 20px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
-.sort-list li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 2px solid var(--c); }
+.sort-list > li { padding: 10px 0; border-top: 2px solid var(--c); min-width: 0; }
+.sort-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+button.sort-head { cursor: pointer; }
 .sort-list .pond-fish { width: 24px; }
+/* After sorting: one category per row; photos come out of their basket one by one */
+.sorted .sort-list { grid-template-columns: 1fr; gap: 6px; }
+.sorted .sort-list > li { animation: rise .5s cubic-bezier(.2, .8, .2, 1) calc(var(--k) * 80ms) both; }
+.sort-thumbs { list-style: none; margin: 10px 0 2px; padding: 0 0 4px; display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; }
+.sort-thumbs li { flex: none; scroll-snap-align: start; animation: leapOut .55s cubic-bezier(.3, 1.5, .5, 1) calc(var(--k) * 80ms + var(--j) * 50ms + 300ms) both; }
+.sort-thumbs button { display: grid; place-items: center; width: 68px; height: 68px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--paper);
+  box-shadow: 0 0 0 1.5px var(--c), 0 3px 8px rgb(36 38 43 / .14); cursor: pointer; }
+.sort-thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sort-thumbs .thumb-icon { width: 34px; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes leapOut { from { opacity: 0; transform: translateY(-26px) scale(.55) rotate(-10deg); } 60% { opacity: 1; } }
 .sort-list .pond-name { font: 800 16px var(--mincho); }
 .sort-list .hanko { margin-left: auto; min-width: 34px; font-variant-numeric: tabular-nums; animation: stamp .28s ease-out; }
 @keyframes stamp { from { transform: scale(1.35); } to { transform: scale(1); } }
@@ -196,7 +217,7 @@ p { margin: 0 0 20px; max-width: 34em; }
 .ask .ask-top { position: absolute; top: 0; left: 0; z-index: 2; }
 .ask .back { background: color-mix(in srgb, var(--paper) 85%, transparent); border-radius: 4px; padding: 8px 12px; }
 .ask .question { margin-top: 4px; }
-@media (prefers-reduced-motion: reduce) { .sort-list .hanko { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sort-list .hanko, .sorted .sort-list > li, .sort-thumbs li { animation: none; } }
 
 /* Page frame (after the user's border artwork): a gold outer line, an inner line in the screen's color,
    leaf sprays in the corners, a crown on the top and bottom lines and knots on the sides. On phones with

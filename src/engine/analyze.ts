@@ -18,7 +18,7 @@ export interface Progress {
 }
 type OnProgress = (p: Progress) => void;
 
-/** Decodes once, draws a 512 px thumbnail and a 1600 px copy for OCR. */
+/** Decodes once, draws a 512 px thumbnail and a sharp copy for OCR and the detail screen. */
 async function shrink(file: Blob) {
   const bmp = await createImageBitmap(file);
   const draw = async (max: number) => {
@@ -32,7 +32,9 @@ async function shrink(file: Blob) {
     if (!blob) throw new Error('Görsel küçültülemedi');
     return blob;
   };
-  try { return { thumb: await draw(512), work: await draw(1600) }; } finally { bmp.close(); }
+  // Tall screenshots get a longer copy (about 945 px wide), so their text stays readable on the detail screen.
+  const tall = bmp.height >= bmp.width * 1.6;
+  try { return { thumb: await draw(512), work: await draw(tall ? 2048 : 1600) }; } finally { bmp.close(); }
 }
 
 export async function importFiles(files: File[], on: OnProgress) {
@@ -138,7 +140,7 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
   // If iOS killed the app mid-photo last time, skip that photo instead of crashing again.
   const crashed = Number(localStorage.getItem(RUN_KEY));
   if (crashed) {
-    await db.photos.update(crashed, { status: 1, work: undefined, cat: null, desc: 'Bu fotoğraf analiz edilirken uygulama kapandı.' } as any);
+    await db.photos.update(crashed, { status: 1, cat: null, desc: 'Bu fotoğraf analiz edilirken uygulama kapandı.' } as any);
     localStorage.removeItem(RUN_KEY);
   }
   const ids = await db.photos.where('status').equals(0).primaryKeys();
@@ -167,7 +169,7 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
     try {
       emb = await embedPhoto(m.embedImage, thumb);
     } catch { // this photo cannot be analyzed: keep it, uncategorized, and go on with the rest
-      await db.photos.update(id, { status: 1, work: undefined, cat: null, sub: '', tags: [], kept: 1, ocr: text,
+      await db.photos.update(id, { status: 1, cat: null, sub: '', tags: [], kept: 1, ocr: text,
         title: titleOf(text, r.taken ?? r.lastMod), desc: 'Bu fotoğraf analiz edilemedi.', source: sourceOf(text.toLocaleLowerCase('tr'), r.camera, r.png) } as any);
       localStorage.removeItem(RUN_KEY);
       on({ stage: 'analyze', done: i + 1, total: ids.length, caught });
@@ -178,7 +180,7 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
     if (c.cat) caught++;
     const desc = (c.tags.length ? `Öne çıkanlar: ${c.tags.join(', ')}.` : 'Belirgin bir öğe bulunamadı.') + (text ? ' Görselde okunabilir yazı var.' : '');
     await db.photos.update(id, {
-      status: 1, work: undefined, ocr: text, emb, ...c, desc, kept: 1,
+      status: 1, ocr: text, emb, ...c, desc, kept: 1,
       source: sourceOf(lower, r.camera, r.png), title: titleOf(text, r.taken ?? r.lastMod),
     } as any);
     localStorage.removeItem(RUN_KEY);

@@ -1,5 +1,5 @@
 // Category system, label prompts for the AI, and shared UI helpers.
-export type CategoryId = 'places' | 'events' | 'lessons' | 'activities';
+export type CategoryId = 'places' | 'events' | 'lessons' | 'activities' | 'career' | 'shopping';
 
 /** prompts: English descriptions CLIP compares each photo against. kw: OCR words that nudge the choice. */
 export interface Sub { name: string; prompts: string[]; kw?: RegExp }
@@ -29,7 +29,25 @@ export const categories: Category[] = [
     { name: 'Spor', prompts: ['people doing sports', 'a gym workout'], kw: /antrenman|workout|maç|match/ },
     { name: 'Yürüyüş', prompts: ['a hiking trail in a forest', 'a hiking route map'], kw: /km|rota|route|trail/ },
     { name: 'Seyahat', prompts: ['a travel destination with tourists', 'an airplane or an airport'], kw: /uçuş|flight|otel|hotel|boarding/ },
-    { name: 'Alışveriş', prompts: ['a product photo of shoes or clothes', 'an online shopping app screenshot'], kw: /sepete|indirim|sale|add to cart/ },
+  ] },
+  { id: 'career', name: 'Kariyer', color: 'var(--fuji)', subs: [
+    { name: 'İş fırsatları', prompts: ['a screenshot of a job posting', 'a remote job listing on LinkedIn', 'a we are hiring announcement'],
+      kw: /iş ilan|job|hiring|remote|uzaktan|başvur|apply|career|kariyer|pozisyon|position|maaş|salary|linkedin|freelance|işe alım/ },
+    { name: 'Yapay zekâ gündemi', prompts: ['a screenshot of a news post about artificial intelligence', 'an announcement of a new AI model'],
+      kw: /yapay zek|\bai\b|\bgpt|llm|openai|anthropic|claude|gemini|chatgpt|machine learning|makine öğren/ },
+    { name: 'Uygulamalar ve araçlar', prompts: ['a screenshot of an app store page', 'a software tool website with a sign up button'],
+      kw: /app store|google play|uygulama|download|indir|sign up|kayıt ol|beta|waitlist/ },
+    { name: 'Staj, burs ve yarışmalar', prompts: ['an internship or scholarship announcement', 'a hackathon or bootcamp poster'],
+      kw: /staj|intern|burs|scholarship|hackathon|bootcamp|grant|hibe|yarışma|competition/ },
+  ] },
+  { id: 'shopping', name: 'Alışveriş', color: 'var(--asagi)', subs: [
+    { name: 'Giyim ve ayakkabı', prompts: ['a product photo of shoes or clothes', 'a fashion item on a plain background'],
+      kw: /beden|size|kıyafet|elbise|ayakkabı|sneaker|ceket|tişört|t-shirt|jean/ },
+    { name: 'Elektronik', prompts: ['a product photo of a phone, headphones or a gadget', 'a laptop for sale'],
+      kw: /kulaklık|headphone|telefon|iphone|laptop|tablet|şarj|bluetooth/ },
+    { name: 'Ev ve yaşam', prompts: ['a product photo of furniture or home decor', 'a kitchen product for sale'], kw: /mobilya|dekor|furniture|ikea|mutfak/ },
+    { name: 'Online sepet', prompts: ['an online shopping app screenshot with prices', 'a product page with an add to cart button'],
+      kw: /sepete|sepet|add to cart|indirim|sale|kargo|sipariş|order|kupon/ },
   ] },
 ];
 
@@ -41,7 +59,9 @@ export const SUB_TAGS: Record<string, string[]> = {
   'Konserler': ['konser', 'sahne', 'afiş', 'bilet'], 'Sergiler': ['tablo', 'afiş'], 'Tiyatro': ['tiyatro', 'sahne', 'bilet'],
   'Pazar ve festival': ['pazar'], 'Ders notları': ['not'], 'Kod': ['kod'], 'Slaytlar': ['slayt'], 'Kitap sayfaları': ['kitap'],
   'Spor': ['spor', 'bisiklet'], 'Yürüyüş': ['yürüyüş', 'harita', 'orman', 'dağ'], 'Seyahat': ['uçak', 'şehir', 'plaj'],
-  'Alışveriş': ['ayakkabı', 'sneaker', 'kıyafet'],
+  'İş fırsatları': ['iş ilanı', 'kariyer'], 'Yapay zekâ gündemi': ['yapay zeka'], 'Uygulamalar ve araçlar': ['uygulama'],
+  'Staj, burs ve yarışmalar': ['staj', 'burs'], 'Giyim ve ayakkabı': ['ayakkabı', 'sneaker', 'kıyafet'],
+  'Elektronik': ['telefon', 'kulaklık', 'bilgisayar'], 'Ev ve yaşam': ['mobilya'], 'Online sepet': ['alışveriş'],
 };
 
 /** Photos that are not saved "memories": these win over the categories above. */
@@ -61,6 +81,9 @@ export const VOCAB: [tr: string, en: string][] = [
   ['kitap', 'book'], ['slayt', 'presentation slide'], ['ayakkabı', 'shoes'], ['sneaker', 'sneakers'], ['kıyafet', 'clothes'],
   ['spor', 'sports'], ['yürüyüş', 'hiking'], ['bisiklet', 'bicycle'], ['uçak', 'airplane'], ['araba', 'car'],
   ['kedi', 'cat'], ['köpek', 'dog'], ['çiçek', 'flowers'], ['harita', 'map'], ['bilet', 'ticket'], ['menü', 'menu'],
+  ['telefon', 'smartphone'], ['kulaklık', 'headphones'], ['bilgisayar', 'laptop computer'], ['mobilya', 'furniture'],
+  ['alışveriş', 'online shopping'], ['iş ilanı', 'job posting'], ['kariyer', 'career'], ['yapay zeka', 'artificial intelligence'],
+  ['uygulama', 'mobile app'], ['staj', 'internship'], ['burs', 'scholarship'],
 ];
 /** Query-only words (not used as tags). */
 export const QUERY_EXTRA: [string, string][] = [

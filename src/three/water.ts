@@ -16,7 +16,7 @@ void main() {
 
 const fragment = /* glsl */ `
 uniform float uTime, uPattern, uOpacity, uFogNear, uFogFar;
-uniform vec3 uDeep, uShallow, uLine, uFog, uCam;
+uniform vec3 uDeep, uShallow, uLine, uFog, uCam, uSky, uSunCol, uSunDir;
 uniform vec4 uRipples[${MAX_RIPPLES}];
 varying vec3 vPos;
 
@@ -47,6 +47,17 @@ void main() {
   } else {
     col += 0.05 * sin(vPos.x * 1.8 + uTime) * sin(vPos.z * 2.1 + uTime * 1.2) * near;
   }
+  // Small wind waves only tilt the surface: the horizon shows at grazing angles (fresnel),
+  // and sun glints sparkle in crisp flecks, kept graphic like a woodblock print.
+  vec2 q = vPos.xz;
+  vec2 g = vec2(1.3, 0.6) * cos(dot(q, vec2(1.3, 0.6)) + uTime * 1.4) * 0.05
+         + vec2(-0.7, 1.9) * cos(dot(q, vec2(-0.7, 1.9)) + uTime * 1.9) * 0.035
+         + vec2(3.1, -1.2) * cos(dot(q, vec2(3.1, -1.2)) - uTime * 2.4) * 0.025;
+  vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
+  vec3 v = normalize(uCam - vPos);
+  col = mix(col, uSky, pow(1.0 - max(dot(n, v), 0.0), 4.0) * 0.35);
+  float spec = pow(max(dot(n, normalize(uSunDir + v)), 0.0), 260.0);
+  col = mix(col, uSunCol, smoothstep(0.35, 0.7, spec) * 0.7 * smoothstep(5.0, 12.0, d) * (1.0 - smoothstep(30.0, 60.0, d))); // glitter lane toward the sun
   for (int i = 0; i < ${MAX_RIPPLES}; i++) {
     vec4 r = uRipples[i];
     float age = uTime - r.z;
@@ -69,6 +80,8 @@ export function createWater(time: { value: number }) {
     uDeep: { value: new THREE.Color() }, uShallow: { value: new THREE.Color() },
     uLine: { value: new THREE.Color() }, uFog: { value: new THREE.Color() },
     uCam: { value: new THREE.Vector3() },
+    uSky: { value: new THREE.Color() }, uSunCol: { value: new THREE.Color() },
+    uSunDir: { value: new THREE.Vector3(9, 16, -70).normalize() }, // toward the sun disc in the sky
     uRipples: { value: Array.from({ length: MAX_RIPPLES }, () => new THREE.Vector4(0, 0, -99, 0)) },
   };
   const mesh = new THREE.Mesh(
@@ -83,6 +96,7 @@ export function createWater(time: { value: number }) {
     setStyle(s: Style) {
       uniforms.uDeep.value.set(s.water.deep); uniforms.uShallow.value.set(s.water.shallow);
       uniforms.uLine.value.set(s.water.line); uniforms.uFog.value.set(s.fog);
+      uniforms.uSky.value.set(s.sky[2]); uniforms.uSunCol.value.set('#FFF4DC');
       uniforms.uPattern.value = s.water.pattern; uniforms.uOpacity.value = s.water.opacity;
       uniforms.uFogNear.value = s.fogNear; uniforms.uFogFar.value = s.fogFar;
     },

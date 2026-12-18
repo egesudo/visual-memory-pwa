@@ -3,7 +3,7 @@ export type StyleId = 'hybrid' | 'ukiyoe' | 'clay' | 'sumi';
 export type Role =
   | 'hull' | 'wood' | 'kimono' | 'skin' | 'straw' | 'vermilion' | 'ink' | 'stone' | 'pine' | 'trunk' | 'grass'
   | 'pad' | 'lotus' | 'basket' | 'koiWhite' | 'koiRed' | 'floatWhite'
-  | 'places' | 'events' | 'lessons' | 'activities';
+  | 'places' | 'events' | 'lessons' | 'activities' | 'career' | 'shopping';
 
 export interface Style {
   name: string;
@@ -30,7 +30,7 @@ export const STYLES: Record<StyleId, Style> = {
       hull: '#6B4630', wood: '#A87D4E', kimono: '#284A78', skin: '#EBCBA6', straw: '#D6AE66', vermilion: '#CC4430',
       ink: '#22252B', stone: '#9A9C94', pine: '#365A45', trunk: '#54412F', grass: '#7A8A52', pad: '#5F8042', lotus: '#EFB7BF',
       basket: '#C9A066', koiWhite: '#F7F2E8', koiRed: '#E0592F', floatWhite: '#F7F2E8',
-      places: '#1F4068', events: '#CC4430', lessons: '#2A2D33', activities: '#6F7F47',
+      places: '#1F4068', events: '#CC4430', lessons: '#2A2D33', activities: '#6F7F47', career: '#6A4C8C', shopping: '#2E7A74',
     },
   },
   ukiyoe: {
@@ -43,7 +43,7 @@ export const STYLES: Record<StyleId, Style> = {
       hull: '#5A3B28', wood: '#9A7448', kimono: '#22406B', skin: '#E7C7A2', straw: '#CDA45E', vermilion: '#C63A28',
       ink: '#1E2026', stone: '#8E9189', pine: '#2F4B3B', trunk: '#4A3A2E', grass: '#6E7D4A', pad: '#55743A', lotus: '#EBB2B9',
       basket: '#BE955C', koiWhite: '#F5F0E6', koiRed: '#DA5230', floatWhite: '#F5F0E6',
-      places: '#1D3A63', events: '#C63A28', lessons: '#24262B', activities: '#6B7A45',
+      places: '#1D3A63', events: '#C63A28', lessons: '#24262B', activities: '#6B7A45', career: '#64468A', shopping: '#2A736D',
     },
   },
   clay: {
@@ -56,7 +56,7 @@ export const STYLES: Record<StyleId, Style> = {
       hull: '#A86E4B', wood: '#CFA172', kimono: '#4E77B0', skin: '#F2CDA8', straw: '#E8C47B', vermilion: '#E2553F',
       ink: '#4A3C33', stone: '#BDBAB0', pine: '#4F8A5B', trunk: '#7A5A44', grass: '#8DB26A', pad: '#7FAE5A', lotus: '#F7B9C6',
       basket: '#DDB274', koiWhite: '#FFF9F0', koiRed: '#F26C3B', floatWhite: '#FFFFFF',
-      places: '#3F6FB0', events: '#E2553F', lessons: '#4A4E57', activities: '#7F9A4E',
+      places: '#3F6FB0', events: '#E2553F', lessons: '#4A4E57', activities: '#7F9A4E', career: '#8C6BB8', shopping: '#3E9A92',
     },
   },
   sumi: {
@@ -69,7 +69,7 @@ export const STYLES: Record<StyleId, Style> = {
       hull: '#383838', wood: '#5B5853', kimono: '#2B2F36', skin: '#D9D3C7', straw: '#A8A194', vermilion: '#B8322A',
       ink: '#1A1A1A', stone: '#8A8780', pine: '#4A4A47', trunk: '#2F2E2C', grass: '#77766E', pad: '#6E6E66', lotus: '#D6C7C2',
       basket: '#9A9489', koiWhite: '#F1EEE6', koiRed: '#B8322A', floatWhite: '#F1EEE6',
-      places: '#3E4A5C', events: '#B8322A', lessons: '#2A2A2A', activities: '#5E6650',
+      places: '#3E4A5C', events: '#B8322A', lessons: '#2A2A2A', activities: '#5E6650', career: '#55505E', shopping: '#4A5856',
     },
   },
 };

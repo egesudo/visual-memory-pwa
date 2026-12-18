@@ -11,16 +11,16 @@ import { fmt, pondsOf, SOURCES, total, type CategoryId, type Item } from './data
 import { db, loadItems, pendingCount, saveEdit } from '../engine/db';
 import { analyzeAll, importFiles, type Progress } from '../engine/analyze';
 
-type Screen = 'welcome' | 'scan' | 'sort' | 'summary' | 'ask' | 'review' | 'detail' | 'collection';
-const BACK_LABEL: Partial<Record<Screen, string>> = { ask: 'Sonuçlara dön', review: 'Gözden geçirmeye dön', collection: 'Koleksiyona dön' };
+type Screen = 'welcome' | 'scan' | 'sort' | 'sorted' | 'summary' | 'ask' | 'review' | 'detail' | 'collection';
+const BACK_LABEL: Partial<Record<Screen, string>> = { ask: 'Sonuçlara dön', review: 'Gözden geçirmeye dön', collection: 'Koleksiyona dön', sorted: 'Sepetlere dön' };
 
 // Which part of the 3D lake each screen shows, and how tall the lake band is.
 const STATION: Record<Screen, StageStation> = {
-  welcome: 'wide', scan: 'net', sort: 'baskets', summary: 'sky', ask: 'float', review: 'off', detail: 'off', collection: 'off',
+  welcome: 'wide', scan: 'net', sort: 'baskets', sorted: 'sky', summary: 'sky', ask: 'float', review: 'off', detail: 'off', collection: 'off',
 };
 // Frame color per screen: neighbouring screens differ, so each transition reads as a new page.
 const FRAME: Record<Screen, string> = {
-  welcome: 'var(--ai)', scan: 'var(--shu)', sort: 'var(--moss)', summary: 'var(--sumi)', ask: 'var(--ai)', review: 'var(--moss)', detail: 'var(--shu)', collection: 'var(--ai)',
+  welcome: 'var(--ai)', scan: 'var(--shu)', sort: 'var(--moss)', sorted: 'var(--moss)', summary: 'var(--sumi)', ask: 'var(--ai)', review: 'var(--moss)', detail: 'var(--shu)', collection: 'var(--ai)',
 };
 const STAGE_H: Record<StageStation, string> = { wide: '62svh', net: '100svh', baskets: '50svh', float: '44svh', sky: '30svh', off: '0px' };
 
@@ -51,7 +51,7 @@ export function App() {
   const collection = (cat: CategoryId | 'all' = 'all') => { setShelf(cat); setScreen('collection'); };
   const ask = (q: string) => { setQuery(q); setReplay(true); setScreen('ask'); };
   const open = (id: number) => {
-    if (screen !== 'detail') setBack(screen!);
+    if (screen !== 'detail') setBack(screen === 'sort' ? 'summary' : screen!);
     setOpenId(id); setReplay(false); setScreen('detail');
   };
   const update = (match: (m: Item) => boolean, patch: (m: Item) => Partial<Item>) => setItems((list) => list.map((m) => {
@@ -75,7 +75,10 @@ export function App() {
       {toast && <p class="toast" role="status">{toast}</p>}
       {screen === 'welcome' && <Welcome onPick={scan} />}
       {screen === 'scan' && <Scan files={files} onDone={async () => { await refresh(); setScreen('sort'); }} />}
-      {screen === 'sort' && <Sort ponds={pondsOf(items)} onDone={() => setScreen('summary')} />}
+      {(screen === 'sort' || screen === 'sorted') && (
+        <Sort ponds={pondsOf(items)} items={items} done={screen === 'sorted'} onDone={() => setScreen('sorted')}
+          onOpen={open} onCollection={collection} onSummary={() => setScreen('summary')} />
+      )}
       {screen === 'summary' && (
         <Summary items={items} pending={pending} onPick={scan} onResume={() => scan(null)}
           onAsk={ask} onReview={() => setScreen('review')} onCollection={collection} onClear={clear} />
@@ -122,7 +125,7 @@ function Welcome({ onPick }: { onPick: (f: File[]) => void }) {
       <section class="copy">
         <Seal />
         <h1>Ekran görüntülerinde saklı olanı yakala</h1>
-        <p>Kaydettiğin yerleri, etkinlikleri, ders notlarını ve aktiviteleri bulur, kendi göllerine ayırır. Fotoğrafların telefonundan çıkmaz.</p>
+        <p>Kaydettiğin yerleri, etkinlikleri, ders notlarını, aktiviteleri, kariyer fırsatlarını ve alışverişlerini bulur, kendi göllerine ayırır. Fotoğrafların telefonundan çıkmaz.</p>
         <PickButton class="primary" onPick={onPick}>Fotoğrafları seç</PickButton>
       </section>
     </>
@@ -227,7 +230,7 @@ function Summary({ items, pending, onPick, onResume, onAsk, onReview, onCollecti
           ))}
         </div>
       ) : (
-        <p>Bu fotoğraflarda yer, etkinlik, ders ya da aktivite bulunamadı. Başka fotoğraflar ekleyebilir ya da yine de soru sorabilirsin.</p>
+        <p>Bu fotoğraflarda yer, etkinlik, ders, aktivite, kariyer ya da alışveriş bulunamadı. Başka fotoğraflar ekleyebilir ya da yine de soru sorabilirsin.</p>
       )}
       {saved > 0 && <button class="primary" onClick={() => onCollection()}>Koleksiyonumu aç</button>}
       {caught > 0 && <button class="primary secondary" onClick={onReview}>Anıları gözden geçir</button>}

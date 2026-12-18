@@ -7,7 +7,7 @@ export interface PhotoRec {
   taken?: number; lat?: number; lon?: number; camera: boolean; png: boolean;
   // Images are stored as ArrayBuffers: iOS Safari sometimes cannot open Blobs read back from IndexedDB
   // (they show as a broken "?" image). Older records may still hold Blobs.
-  thumb: ArrayBuffer | Blob; work?: ArrayBuffer | Blob; // work: larger copy for OCR, deleted after analysis
+  thumb: ArrayBuffer | Blob; work?: ArrayBuffer | Blob; // work: larger copy for OCR, kept for the detail screen
   status: 0 | 1;                  // 0 = waiting, 1 = analyzed
   ocr?: string; emb?: Float32Array; title?: string; desc?: string;
   cat?: CategoryId | null; sub?: string; source?: string; tags?: string[]; kept?: 0 | 1;

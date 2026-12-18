@@ -12,7 +12,7 @@ export type Station = 'wide' | 'net' | 'baskets' | 'float' | 'sky';
 const STATIONS: Record<Station, { pos: THREE.Vector3; look: THREE.Vector3; follow?: boolean }> = {
   wide: { pos: V(0, 2.4, 9.5), look: V(0, 1.0, 0) },     // welcome
   net: { pos: V(0.85, 2.8, 7.6), look: V(0.6, 0.4, -0.2) }, // scanning: cards fall, koi swim into the net
-  baskets: { pos: V(2.1, 2.1, 3.7), look: V(1.0, 0.45, 0.2) }, // sorting: koi leap from the net into the four baskets
+  baskets: { pos: V(1.9, 2.4, 4.3), look: V(0.8, 0.4, 0.1) }, // sorting: photos leap from the net into the six baskets
   float: { pos: V(3.0, 1.7, 0.9), look: V(0, 0, 0), follow: true }, // AI answer: float close-up
   sky: { pos: V(0, 3.4, 10.5), look: V(0, 2.6, -6) },    // summary header band
 };
@@ -70,7 +70,7 @@ function hullGeometry() {
 }
 
 function koiGeometry() {
-  const body = new THREE.SphereGeometry(0.5, 18, 10);
+  const body = new THREE.SphereGeometry(0.5, 24, 12);
   body.scale(1, 0.26, 0.34);
   const tail = new THREE.Shape();
   tail.moveTo(0, 0); tail.lineTo(-0.36, 0.2); tail.quadraticCurveTo(-0.27, 0, -0.36, -0.2); tail.lineTo(0, 0);
@@ -80,7 +80,10 @@ function koiGeometry() {
   fin.moveTo(0, 0); fin.lineTo(-0.16, 0.22); fin.lineTo(0.06, 0.06);
   const f1 = new THREE.ShapeGeometry(fin); f1.rotateX(-Math.PI / 2); f1.translate(0.12, 0, 0.12);
   const f2 = f1.clone(); f2.scale(1, 1, -1); f2.translate(0, 0, 0);
-  const g = mergeGeometries([body.toNonIndexed(), tg.toNonIndexed(), f1.toNonIndexed(), f2.toNonIndexed()])!;
+  const dorsal = new THREE.Shape();
+  dorsal.moveTo(0.12, 0); dorsal.quadraticCurveTo(-0.02, 0.13, -0.22, 0.05); dorsal.lineTo(-0.2, 0);
+  const dg = new THREE.ShapeGeometry(dorsal); dg.translate(0, 0.11, 0);
+  const g = mergeGeometries([body.toNonIndexed(), tg.toNonIndexed(), f1.toNonIndexed(), f2.toNonIndexed(), dg.toNonIndexed()])!;
   g.scale(0.62, 0.62, 0.62);
   g.computeVertexNormals();
   // Fixed red-patch pattern; colors are painted per style.
@@ -106,7 +109,7 @@ function ridge(width: number, height: number, seed: number, peak = 0) {
   return new THREE.ShapeGeometry(s);
 }
 
-export type Category = 'places' | 'events' | 'lessons' | 'activities';
+export type Category = 'places' | 'events' | 'lessons' | 'activities' | 'career' | 'shopping';
 
 export interface World {
   setStyle(id: StyleId): void;
@@ -116,8 +119,10 @@ export interface World {
   setBusy(on: boolean): void;   // true: AI is analyzing, render lighter
   /** Scanning: a photo card drops onto the water, becomes a koi and swims into the net. */
   catchPhoto(thumb: Blob | undefined, cat: Category | null): void;
-  /** Sorting: a koi leaps from the net into the category's basket; onLand fires as it drops in. */
-  leap(cat: Category, onLand?: () => void): void;
+  /** Sorting: the photo leaps like a fish from the net into its category's basket; onLand fires as it drops in. */
+  leap(cat: Category, thumb: Blob | undefined, onLand?: () => void): void;
+  /** End of sorting: every basket that got photos spills over. */
+  overflow(): void;
   /** Ask: 'wait' = quick nibbles while searching, 'caught' = float pulled under, 'cycle' = normal casting. */
   setFloatMode(mode: 'cycle' | 'wait' | 'caught'): void;
   stats(): { fps: number; triangles: number; calls: number };
@@ -164,7 +169,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       m.onBeforeCompile = (s) => {
         s.uniforms.uTime = time;
         s.vertexShader = 'uniform float uTime;\n' + s.vertexShader.replace('#include <begin_vertex>',
-          '#include <begin_vertex>\nfloat ph = float(gl_InstanceID) * 1.7;\ntransformed.z += sin(position.x * 9.0 - uTime * 8.0 + ph) * 0.05 * (0.5 - position.x);');
+          '#include <begin_vertex>\nfloat ph = float(gl_InstanceID) * 1.7;\nfloat tw = clamp(0.3 - position.x, 0.0, 0.9);\ntransformed.z += sin(position.x * 7.0 - uTime * 7.0 + ph) * 0.12 * tw * tw + sin(uTime * 7.0 + ph) * 0.008;');
       };
     }
     cache.set(key, m);
@@ -210,28 +215,50 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   const man = at(new THREE.Group(), -0.75, 0.22, 0, 0.15);
   boat.add(man);
   at(part(new THREE.CylinderGeometry(0.3, 0.34, 0.14, 14), 'kimono', man), 0, 0.07, 0);
-  at(part(new THREE.CylinderGeometry(0.14, 0.27, 0.52, 14), 'kimono', man), 0, 0.38, 0);
-  at(part(new THREE.SphereGeometry(0.12, 16, 12), 'skin', man), 0.02, 0.74, 0);
-  at(part(new THREE.ConeGeometry(0.38, 0.2, 20), 'straw', man), 0.02, 0.9, 0);
-  at(part(new THREE.CapsuleGeometry(0.05, 0.32, 4, 8), 'kimono', man), 0.2, 0.5, 0.06, 0, -1.0);
-
-  const rod = at(new THREE.Group(), 0.36, 0.42, 0.06);
-  man.add(rod);
+  const torso = at(new THREE.Group(), 0, 0.12, 0);
+  man.add(torso);
+  at(part(new THREE.CylinderGeometry(0.14, 0.27, 0.52, 18), 'kimono', torso), 0, 0.26, 0);
+  at(part(new THREE.CapsuleGeometry(0.05, 0.26, 4, 10), 'kimono', torso), 0.12, 0.3, -0.16, 0, -0.9); // resting arm
+  const head = at(new THREE.Group(), 0.02, 0.62, 0);
+  torso.add(head);
+  at(part(new THREE.SphereGeometry(0.12, 20, 14), 'skin', head), 0, 0, 0);
+  at(part(new THREE.ConeGeometry(0.38, 0.2, 28), 'straw', head), 0, 0.16, 0);
+  at(part(new THREE.TorusGeometry(0.3, 0.012, 6, 28), 'ink', head, false), 0, 0.08, 0, 0, 0, Math.PI / 2).rotation.x = Math.PI / 2; // hat band
+  // The casting arm pivots at the shoulder and holds the rod, so arm and rod swing together.
+  const arm = at(new THREE.Group(), 0.12, 0.44, 0.06);
+  torso.add(arm);
+  at(part(new THREE.CapsuleGeometry(0.05, 0.22, 4, 10), 'kimono', arm), 0.12, -0.07, 0, 0, -2.1);
+  at(part(new THREE.SphereGeometry(0.045, 10, 8), 'skin', arm), 0.24, -0.14, 0);
+  const rod = at(new THREE.Group(), 0.24, -0.14, 0);
+  arm.add(rod);
   const rodCurve = new THREE.QuadraticBezierCurve3(V(0, 0, 0), V(0.95, 1.05, 0), V(1.8, 1.1, 0));
-  part(new THREE.TubeGeometry(rodCurve, 24, 0.018, 6), 'wood', rod, false);
+  const rodGeo = new THREE.TubeGeometry(rodCurve, 32, 0.018, 6);
+  const rodRest = Float32Array.from(rodGeo.attributes.position.array as Float32Array);
+  part(rodGeo, 'wood', rod, false);
   const tip = at(new THREE.Object3D(), 1.8, 1.1, 0);
   rod.add(tip);
+  /** Bends the rod toward its tip (b > 0: tip pulled down, as by a fish or the line's weight). */
+  function bendRod(b: number) {
+    const p = rodGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      const x = rodRest[i * 3], y = rodRest[i * 3 + 1], s = Math.min(1, Math.max(0, x / 1.8)) ** 2;
+      p.setXY(i, x - b * s * 0.12, y - b * s * 0.5);
+    }
+    p.needsUpdate = true;
+    tip.position.set(1.8 - b * 0.12, 1.1 - b * 0.5, 0);
+  }
 
   const float = new THREE.Group();
   scene.add(float);
   part(new THREE.SphereGeometry(0.1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 'vermilion', float);
   part(new THREE.SphereGeometry(0.1, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), 'floatWhite', float);
   at(part(new THREE.CylinderGeometry(0.01, 0.01, 0.22, 6), 'ink', float, false), 0, 0.15, 0);
-  const lineGeo = new THREE.BufferGeometry().setFromPoints([V(0, 0, 0), V(0, 0, 0)]);
+  const LINE_PTS = 16;
+  const lineGeo = new THREE.BufferGeometry().setFromPoints(Array.from({ length: LINE_PTS }, () => V(0, 0, 0)));
   const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial());
   scene.add(line);
 
-  // Four bamboo baskets (bikku) in the boat, one per category, tied with a colored cord.
+  // Six bamboo baskets (bikku) in the boat, one per category, tied with a colored cord, water at the mouth.
   const basketGeo = new THREE.LatheGeometry(
     [[0, 0], [0.28, 0.02], [0.38, 0.2], [0.35, 0.4], [0.22, 0.54], [0.15, 0.6], [0.18, 0.66]].map(([x, y]) => new THREE.Vector2(x, y)), 18);
   // A forked koi tail sticking out of each basket (extruded, so it shows from both sides).
@@ -240,9 +267,15 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   const tailGeo = new THREE.ExtrudeGeometry(tailShape, { depth: 0.025, bevelEnabled: false });
   tailGeo.translate(0, 0, -0.0125);
   const basketByCat = new Map<Category, THREE.Group>();
-  (['places', 'events', 'lessons', 'activities'] as const).forEach((cat, i) => {
-    const b = at(new THREE.Group(), 0.25 + (i % 2) * 0.42, 0.2, (i < 2 ? -0.17 : 0.2), i * 0.7);
-    b.scale.setScalar(0.42);
+  const basketWater = new Map<THREE.Group, { mesh: THREE.Mesh; bump: number }>();
+  const pondGeo = new THREE.CircleGeometry(0.165, 24).rotateX(-Math.PI / 2);
+  const pondMat = new THREE.MeshBasicMaterial();
+  (['places', 'events', 'lessons', 'activities', 'career', 'shopping'] as const).forEach((cat, i) => {
+    const b = at(new THREE.Group(), 0.08 + (i % 3) * 0.4, 0.2, (i < 3 ? -0.18 : 0.19), i * 0.7);
+    b.scale.setScalar(0.4);
+    const pond = at(new THREE.Mesh(pondGeo, pondMat), 0, 0.61, 0);
+    b.add(pond);
+    basketWater.set(b, { mesh: pond, bump: 0 });
     boat.add(b);
     part(basketGeo, 'basket', b);
     at(part(new THREE.TorusGeometry(0.2, 0.04, 8, 20), cat, b, false), 0, 0.57, 0, 0, 0, Math.PI / 2);
@@ -313,7 +346,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   const school = Array.from({ length: KOI }, (_, i) => ({
     cx: i % 2 ? 0.2 : 0.8, cz: i % 2 ? 3.0 : -1.2,
     r: 0.7 + (i % 4) * 0.35, speed: (0.22 + (i % 5) * 0.05) * (i % 2 ? 1 : -1), phase: i * 1.3, y: -0.09 - (i % 3) * 0.05,
-    flee: new THREE.Vector2(),
+    flee: new THREE.Vector2(), prev: new THREE.Vector2(NaN, NaN), yaw: 0,
   }));
   const dummy = new THREE.Object3D();
 
@@ -339,10 +372,9 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   const frameGeo = new THREE.PlaneGeometry(0.46, 0.58), photoGeo = new THREE.PlaneGeometry(0.4, 0.5);
   interface Catch { card: THREE.Group; koi: THREE.Mesh; t: number; from: THREE.Vector3; splash?: THREE.Vector3; mats: THREE.MeshBasicMaterial[]; tex: THREE.Texture | null }
   const catches: Catch[] = [];
-  function catchPhoto(blob: Blob | undefined, cat: Category | null) {
-    if (reduced || catches.length >= 6) return;
+  function photoCard(blob: Blob | undefined, cat: Category | null) {
     const url = blob ? URL.createObjectURL(blob) : '';
-    const tex = url ? loader.load(url, () => URL.revokeObjectURL(url)) : null;
+    const tex = url ? loader.load(url, () => URL.revokeObjectURL(url), undefined, () => URL.revokeObjectURL(url)) : null;
     if (tex) tex.colorSpace = THREE.SRGBColorSpace;
     const mats = [
       new THREE.MeshBasicMaterial({ color: cat ? style.colors[cat] : style.colors.floatWhite, side: THREE.DoubleSide, transparent: true }),
@@ -351,6 +383,11 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     const card = new THREE.Group();
     card.add(new THREE.Mesh(frameGeo, mats[0]));
     card.add(at(new THREE.Mesh(photoGeo, mats[1]), 0, 0, 0.003));
+    return { card, mats, tex };
+  }
+  function catchPhoto(blob: Blob | undefined, cat: Category | null) {
+    if (reduced || catches.length >= 6) return;
+    const { card, mats, tex } = photoCard(blob, cat);
     const from = V(0.8 + Math.random() * 1.0, 2.8, -1.3 + Math.random() * 1.1);
     card.position.copy(from);
     const koiMesh = new THREE.Mesh(koiGeo, material('koiWhite', { koi: true }));
@@ -371,6 +408,7 @@ export function createWorld(canvas: HTMLCanvasElement): World {
         if (!c.splash) {
           c.splash = c.card.position.clone().setY(-0.12);
           water.ripple(c.splash.x, c.splash.z, 1);
+          splash(c.splash.clone().setY(0.02), 10, 0.45, 1.1);
           c.koi.visible = true;
         }
         const k = (c.t - FALL) / SINK;
@@ -399,16 +437,29 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   }
 
   // --- koi leaps: net → basket while sorting, float → net when the AI answers ------------------
-  interface Leap { koi: THREE.Mesh; t: number; from: THREE.Vector3; to: THREE.Vector3; h: number; onLand?: () => void; basket?: THREE.Group }
-  const leaps: Leap[] = [], wobble = new Map<THREE.Group, number>();
+  interface Leap {
+    koi: THREE.Object3D; t: number; from: THREE.Vector3; to: THREE.Vector3; h: number; size: number;
+    onLand?: () => void; basket?: THREE.Group; tail?: THREE.Mesh; mats?: THREE.Material[]; tex?: THREE.Texture | null;
+  }
+  const leaps: Leap[] = [], wobble = new Map<THREE.Group, number>(), filled = new Set<THREE.Group>();
   const LEAP = 0.95;
-  function jump(from: THREE.Vector3, to: THREE.Vector3, size: number, h: number, onLand?: () => void, basket?: THREE.Group) {
-    const k = new THREE.Mesh(koiGeo, material('koiWhite', { koi: true }));
+  function jump(from: THREE.Vector3, to: THREE.Vector3, size: number, h: number, onLand?: () => void, basket?: THREE.Group, photo?: { blob?: Blob; cat: Category }) {
+    let k: THREE.Object3D = new THREE.Mesh(koiGeo, material('koiWhite', { koi: true }));
+    let tail: THREE.Mesh | undefined, mats: THREE.Material[] | undefined, tex: THREE.Texture | null | undefined;
+    if (photo) { // the photo itself is the fish: card body, koi tail flicking behind it
+      const c = photoCard(photo.blob, photo.cat);
+      ({ mats, tex } = c);
+      tail = at(new THREE.Mesh(tailGeo, material('koiRed')), -0.22, 0, 0, 0, Math.PI / 2);
+      tail.scale.setScalar(1.3);
+      c.card.add(tail);
+      k = c.card;
+    }
     k.rotation.order = 'YZX'; // yaw toward the target, then pitch along the arc
     k.scale.setScalar(size);
     scene.add(k);
-    leaps.push({ koi: k, t: 0, from, to, h, onLand, basket });
+    leaps.push({ koi: k, t: 0, from, to, h, size, onLand, basket, tail, mats, tex });
     water.ripple(from.x, from.z, 0.8);
+    splash(from.clone().setY(0.02), 7, 0.35, 1.0);
   }
   function updateLeaps(dt: number) {
     for (let i = leaps.length - 1; i >= 0; i--) {
@@ -419,18 +470,76 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       const dy = l.to.y - l.from.y + Math.cos(k * Math.PI) * l.h * Math.PI;
       l.koi.position.lerpVectors(l.from, l.to, k);
       l.koi.position.y += Math.sin(k * Math.PI) * l.h;
-      l.koi.rotation.set(0, -Math.atan2(dz, dx), Math.atan2(dy, Math.hypot(dx, dz)));
+      l.koi.rotation.set(0, -Math.atan2(dz, dx) + Math.sin(l.t * 24) * 0.25 * (1 - k), Math.atan2(dy, Math.hypot(dx, dz)));
+      if (l.tail) l.tail.rotation.y = Math.sin(l.t * 30) * 0.7;
+      if (l.basket) l.koi.scale.setScalar(l.size * (k > 0.8 ? 1 - (k - 0.8) / 0.2 * 0.85 : 1)); // dives into the narrow mouth
       if (k >= 1) {
         scene.remove(l.koi);
+        l.mats?.forEach((m) => m.dispose());
+        l.tex?.dispose();
         leaps.splice(i, 1);
-        if (l.basket) wobble.set(l.basket, 1); else water.ripple(l.to.x, l.to.z, 0.6);
+        if (l.basket) {
+          wobble.set(l.basket, 1);
+          filled.add(l.basket);
+          const w = basketWater.get(l.basket);
+          if (w) w.bump = 1;
+          splash(l.to, 12, 0.55, 1.3); // water jumps out over the rim
+        } else water.ripple(l.to.x, l.to.z, 0.6);
         l.onLand?.();
       }
     }
+    basketWater.forEach((w) => { // the water swells at the mouth, then settles
+      w.mesh.position.y = 0.61 + w.bump * 0.06;
+      w.mesh.scale.setScalar(1 + w.bump * 0.12);
+      w.bump *= 0.9;
+    });
     wobble.forEach((w, b) => { // the basket rocks as the koi drops in
       b.rotation.z = Math.sin(time.value * 18) * 0.14 * w;
       if (w < 0.01) { wobble.delete(b); b.rotation.z = 0; } else wobble.set(b, w * 0.93);
     });
+  }
+
+  // --- splash drops: one pool of points for every splash (cards, leaps, overflowing baskets) ----
+  const DROPS = 240;
+  const dropPos = new Float32Array(DROPS * 3).fill(-99), dropVel = new Float32Array(DROPS * 3), dropLife = new Float32Array(DROPS);
+  const dropGeo = new THREE.BufferGeometry();
+  dropGeo.setAttribute('position', new THREE.BufferAttribute(dropPos, 3));
+  const drops = new THREE.Points(dropGeo, new THREE.PointsMaterial({ size: 0.045, map: dot, transparent: true, alphaTest: 0.3, depthWrite: false }));
+  drops.frustumCulled = false;
+  scene.add(drops);
+  let nextDrop = 0;
+  function splash(p: THREE.Vector3, n: number, speed: number, up: number) {
+    if (reduced) return;
+    for (let i = 0; i < n; i++) {
+      const j = nextDrop; nextDrop = (nextDrop + 1) % DROPS;
+      const a = Math.random() * Math.PI * 2, s = speed * (0.4 + Math.random() * 0.8);
+      dropPos.set([p.x, p.y, p.z], j * 3);
+      dropVel.set([Math.cos(a) * s, up * (0.5 + Math.random() * 0.7), Math.sin(a) * s], j * 3);
+      dropLife[j] = 1.6;
+    }
+  }
+  function updateDrops(dt: number) {
+    let any = false;
+    for (let j = 0; j < DROPS; j++) {
+      if (dropLife[j] <= 0) continue;
+      any = true;
+      dropLife[j] -= dt;
+      dropVel[j * 3 + 1] -= 5.5 * dt;
+      for (let a = 0; a < 3; a++) dropPos[j * 3 + a] += dropVel[j * 3 + a] * dt;
+      if (dropPos[j * 3 + 1] < -0.02 || dropLife[j] <= 0) { dropLife[j] = 0; dropPos[j * 3 + 1] = -99; }
+    }
+    if (any) dropGeo.attributes.position.needsUpdate = true;
+  }
+  function overflow() {
+    filled.forEach((b) => {
+      b.updateWorldMatrix(true, false);
+      const mouth = b.localToWorld(V(0, 0.66, 0));
+      splash(mouth, 22, 0.75, 1.5);
+      wobble.set(b, 1);
+      const w = basketWater.get(b);
+      if (w) w.bump = 1.4;
+    });
+    filled.clear();
   }
 
   // --- lights -------------------------------------------------------------------------------
@@ -472,6 +581,8 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     col.needsUpdate = true;
     (line.material as THREE.LineBasicMaterial).color.set(style.colors.ink);
     (petals.material as THREE.PointsMaterial).color.set(style.colors.lotus);
+    (drops.material as THREE.PointsMaterial).color.set(style.water.line);
+    pondMat.color.set(style.water.shallow);
     water.setStyle(style);
     resize();
   }
@@ -500,7 +611,8 @@ export function createWorld(canvas: HTMLCanvasElement): World {
 
   function koiPos(f: (typeof school)[number]) {
     const a = f.phase + time.value * f.speed;
-    return { x: f.cx + Math.cos(a) * f.r + f.flee.x, z: f.cz + Math.sin(a) * f.r * 0.6 + f.flee.y, a };
+    const w = 1 + 0.22 * Math.sin(a * 2.3 + f.phase), v = 1 + 0.18 * Math.cos(a * 1.7 + f.phase); // wandering loops, not circles
+    return { x: f.cx + Math.cos(a) * f.r * w + f.flee.x, z: f.cz + Math.sin(a) * f.r * 0.6 * v + f.flee.y, a };
   }
 
   // --- casting cycle: rod swings back, the float flies out, lands, then nibbles -----------------
@@ -510,8 +622,17 @@ export function createWorld(canvas: HTMLCanvasElement): World {
   let floatMode: 'cycle' | 'wait' | 'caught' = 'cycle', castClock = 0, caughtAt = 0;
   function animateCast(t: number) {
     const c = (t % CAST) / CAST;
-    rod.rotation.z = c < 0.08 ? (c / 0.08) * 0.5 : c < 0.16 ? 0.5 - ((c - 0.08) / 0.08) * 0.65 : -0.15 + Math.min(1, (c - 0.16) / 0.1) * 0.15;
-    rod.getWorldPosition(tipWorld);
+    let swing = c < 0.08 ? (c / 0.08) * 0.5 : c < 0.16 ? 0.5 - ((c - 0.08) / 0.08) * 0.65 : -0.15 + Math.min(1, (c - 0.16) / 0.1) * 0.15;
+    let bend = c < 0.08 ? -0.2 * (c / 0.08) : c < 0.2 ? 0.45 * Math.sin(((c - 0.08) / 0.12) * Math.PI) : 0.06;
+    let sag = c < 0.3 ? 0.04 : 0.16;
+    if (c >= 0.3 && floatMode === 'caught') { // strike: the arm lifts, the rod arcs and trembles
+      const k = Math.min(1, (time.value - caughtAt) / 0.4);
+      swing = 0.35 * k; bend = 0.75 * k + Math.sin(time.value * 21) * 0.06 * k; sag = 0.01;
+    } else if (c >= 0.3) bend += Math.max(0, Math.sin(time.value * (floatMode === 'wait' ? 4.4 : 2.6))) ** 12 * 0.12;
+    arm.rotation.z = swing * 0.6;
+    rod.rotation.z = swing * 0.4;
+    bendRod(bend);
+    torso.rotation.z = -swing * 0.12; // the body leans into the cast
     tip.getWorldPosition(tipWorld);
     if (c < 0.14) {
       float.position.copy(tipWorld).add(V(0, -0.35, 0));
@@ -524,11 +645,9 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     } else {
       if (!landed) { landed = true; water.ripple(landing.x, landing.z, 1); }
       const now = time.value;
-      if (floatMode === 'caught') { // strike: the float is pulled under and the rod lifts
+      if (floatMode === 'caught') { // strike: the float is pulled under
         const k = Math.min(1, (now - caughtAt) / 0.4);
         float.position.set(landing.x, -0.32 * k, landing.z);
-        rod.rotation.z = 0.35 * k;
-        tip.getWorldPosition(tipWorld);
       } else {
         const nib = Math.max(0, Math.sin(now * (floatMode === 'wait' ? 4.4 : 2.6))) ** 12; // nibbles, quicker while the AI searches
         float.position.set(landing.x, Math.sin(now * 2) * 0.02 - nib * 0.07, landing.z);
@@ -536,9 +655,17 @@ export function createWorld(canvas: HTMLCanvasElement): World {
       }
     }
     const pos = lineGeo.attributes.position as THREE.BufferAttribute;
-    pos.setXYZ(0, tipWorld.x, tipWorld.y, tipWorld.z);
-    pos.setXYZ(1, float.position.x, float.position.y + 0.25, float.position.z);
+    const fy = float.position.y + 0.25;
+    for (let i = 0; i < LINE_PTS; i++) { // a slack line hangs in a curve; a taut one is straight
+      const u = i / (LINE_PTS - 1);
+      pos.setXYZ(i, THREE.MathUtils.lerp(tipWorld.x, float.position.x, u),
+        THREE.MathUtils.lerp(tipWorld.y, fy, u) - sag * 4 * u * (1 - u) * Math.min(1, Math.max(0, tipWorld.y - fy + 0.3)),
+        THREE.MathUtils.lerp(tipWorld.z, float.position.z, u));
+    }
     pos.needsUpdate = true;
+    head.rotation.y = Math.sin(time.value * 0.35) * 0.12; // he glances around, breathes, watches the float
+    head.rotation.z = -0.08 - Math.max(0, swing) * 0.15;
+    torso.scale.y = 1 + Math.sin(time.value * 1.6) * 0.012;
   }
 
   // --- loop -----------------------------------------------------------------------------------
@@ -586,12 +713,19 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     animateCast(castClock);
     updateCatches(dt);
     updateLeaps(dt);
+    updateDrops(dt);
 
     school.forEach((f, i) => {
       f.flee.multiplyScalar(0.985);
-      const { x, z, a } = koiPos(f);
-      dummy.position.set(x, f.y, z);
-      dummy.rotation.set(0, -Math.atan2(Math.cos(a) * f.r * 0.6 * Math.sign(f.speed), -Math.sin(a) * f.r * Math.sign(f.speed)), 0);
+      const { x, z } = koiPos(f);
+      const dx = x - f.prev.x, dz = z - f.prev.y;
+      if (dx * dx + dz * dz > 1e-9) { // turn smoothly toward where it is actually going
+        const want = -Math.atan2(dz, dx);
+        f.yaw += Math.atan2(Math.sin(want - f.yaw), Math.cos(want - f.yaw)) * Math.min(1, dt * 6);
+      }
+      f.prev.set(x, z);
+      dummy.position.set(x, f.y + Math.sin(t * 0.7 + i) * 0.025, z);
+      dummy.rotation.set(0, f.yaw, Math.sin(t * 0.9 + i) * 0.05);
       dummy.updateMatrix();
       koi.setMatrixAt(i, dummy.matrix);
     });
@@ -623,12 +757,13 @@ export function createWorld(canvas: HTMLCanvasElement): World {
     setReducedMotion(on) { reduced = on; },
     setStation(s) { station = s; },
     catchPhoto,
-    leap(cat, onLand) {
+    leap(cat, thumb, onLand) {
       const b = basketByCat.get(cat);
       if (!b || reduced || !active) return onLand?.();
       b.updateWorldMatrix(true, false);
-      jump(netMouth.clone().setY(0), b.localToWorld(V(0, 0.66, 0)), 0.42, 0.6, onLand, b);
+      jump(netMouth.clone().setY(0), b.localToWorld(V(0, 0.66, 0)), 0.38, 0.75, onLand, b, { blob: thumb, cat });
     },
+    overflow,
     setFloatMode(mode) {
       if (mode === floatMode) return;
       floatMode = mode;

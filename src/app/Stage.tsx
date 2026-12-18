@@ -8,7 +8,8 @@ export type StageStation = Station | 'off';
 let live: World | null = null;
 export const stageCatch = (thumb: Blob | undefined, cat: Category | null) => live?.catchPhoto(thumb, cat);
 /** Without a 3D world (no WebGL yet or at all) the landing fires at once, so counts still fill. */
-export const stageLeap = (cat: Category, onLand: () => void) => (live ? live.leap(cat, onLand) : onLand());
+export const stageLeap = (cat: Category, thumb: Blob | undefined, onLand: () => void) => (live ? live.leap(cat, thumb, onLand) : onLand());
+export const stageOverflow = () => live?.overflow();
 export const stageFloat = (mode: 'cycle' | 'wait' | 'caught') => live?.setFloatMode(mode);
 
 const hasWebGL = (() => {

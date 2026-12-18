@@ -39,7 +39,7 @@ apply();
 
 // ?demo=catch: fake photo cards drop in every 0.9 s, as during a real scan.
 if (q.get('demo') === 'catch') {
-  const cats = ['places', 'events', 'lessons', 'activities'] as const;
+  const cats = ['places', 'events', 'lessons', 'activities', 'career', 'shopping'] as const;
   let n = 0;
   setInterval(() => {
     const c = document.createElement('canvas');
@@ -48,14 +48,21 @@ if (q.get('demo') === 'catch') {
     const gr = g.createLinearGradient(0, 0, 120, 150);
     gr.addColorStop(0, `hsl(${h} 45% 70%)`); gr.addColorStop(1, `hsl(${h + 40} 40% 40%)`);
     g.fillStyle = gr; g.fillRect(0, 0, 120, 150);
-    c.toBlob((b) => world.catchPhoto(b ?? undefined, cats[n++ % 4]));
+    c.toBlob((b) => world.catchPhoto(b ?? undefined, cats[n++ % 6]));
   }, 900);
 }
 // ?demo=leap: koi leap from the net into each category basket; ?demo=wait|caught: float modes.
 if (q.get('demo') === 'leap') {
-  const cats = ['places', 'events', 'lessons', 'activities'] as const;
+  const cats = ['places', 'events', 'lessons', 'activities', 'career', 'shopping'] as const;
   let n = 0;
-  setInterval(() => world.leap(cats[n++ % 4], () => {}), 320);
+  setInterval(() => {
+    const c = document.createElement('canvas');
+    c.width = 120; c.height = 150;
+    const g = c.getContext('2d')!;
+    g.fillStyle = `hsl(${(n * 67) % 360} 45% 60%)`; g.fillRect(0, 0, 120, 150);
+    c.toBlob((b) => world.leap(cats[n++ % 6], b ?? undefined, () => {}));
+  }, 320);
+  setInterval(() => world.overflow(), 4000);
 }
 if (q.get('demo') === 'wait' || q.get('demo') === 'caught') world.setFloatMode('wait');
 if (q.get('demo') === 'caught') setTimeout(() => world.setFloatMode('caught'), 2100);

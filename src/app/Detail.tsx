@@ -1,4 +1,5 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import { asBlob, db } from '../engine/db';
 import { Thumb } from './Thumb';
 import { categories, colorOf, type CategoryId, type Item } from './data';
 
@@ -9,6 +10,15 @@ interface Props {
 
 export function Detail({ item, items, backLabel, onBack, onOpen, onUpdate }: Props) {
   const [tag, setTag] = useState('');
+  // The sharp copy (up to 2048 px) loads after the screen opens; the thumbnail shows until then.
+  const [big, setBig] = useState<Blob | undefined>();
+  const [view, setView] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setBig(undefined);
+    db.photos.get(item.id).then((r) => { if (alive && r?.work) setBig(asBlob(r.work)); }).catch(() => {});
+    return () => { alive = false; };
+  }, [item.id]);
   const color = colorOf(item.cat);
   const shared = (m: Item) => m.tags.filter((t) => item.tags.includes(t)).length + (m.cat === item.cat ? 1 : 0);
   const similar = items.filter((m) => m.id !== item.id && shared(m) > 0).sort((a, b) => shared(b) - shared(a)).slice(0, 6);
@@ -24,7 +34,15 @@ export function Detail({ item, items, backLabel, onBack, onOpen, onUpdate }: Pro
   return (
     <section class="detail" style={{ '--c': color }}>
       <div class="ask-top"><button class="back" onClick={onBack}>{backLabel}</button></div>
-      <div class="photo"><Thumb blob={item.thumb} color={color} cat={item.cat} alt={item.title} /></div>
+      <button class="photo" onClick={() => setView(true)} aria-label="Fotoğrafı tam ekran aç">
+        <Thumb blob={big ?? item.thumb} color={color} cat={item.cat} alt={item.title} />
+      </button>
+      {view && (
+        <div class="viewer" role="dialog" aria-modal="true" aria-label={item.title}>
+          <button class="viewer-close" onClick={() => setView(false)}>Kapat</button>
+          <Thumb blob={big ?? item.thumb} color={color} cat={item.cat} alt={item.title} />
+        </div>
+      )}
       <div class="copy">
         <h1 class="detail-title">{item.title}</h1>
         <dl class="facts">

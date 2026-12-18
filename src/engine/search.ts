@@ -26,9 +26,10 @@ export async function searchPhotos(q: string, items: Item[]): Promise<SearchResu
   for (const [re, label, range] of DATE_PHRASES) {
     if (re.test(text)) { when = { label, range: range(new Date()) }; text = text.replace(re, ' '); }
   }
-  const words = text.split(/[^\p{L}\d]+/u).filter((w) => w.length >= 3 && !STOP.some((s) => w.startsWith(s)));
+  const all = text.split(/[^\p{L}\d]+/u).filter((w) => w.length >= 2 && !STOP.some((s) => w.startsWith(s)));
+  const words = all.filter((w) => w.length >= 3); // keyword search; short words ("iş") only help the dictionary below
   // Turkish words → English for CLIP ("kahve fotoğrafları" → "a photo of coffee").
-  const matched = DICT.filter(([tr]) => tr.split(' ').every((part) => words.some((w) => w.startsWith(part) || part.startsWith(stem(w)))));
+  const matched = DICT.filter(([tr]) => tr.split(' ').every((part) => all.some((w) => (w.length < 3 ? w === part : w.startsWith(part) || part.startsWith(stem(w))))));
   const en = matched.map(([, e]) => e);
 
   const inRange = (m: Item) => !when || (new Date(m.date) >= when.range[0] && new Date(m.date) < when.range[1]);
@@ -41,6 +42,10 @@ export async function searchPhotos(q: string, items: Item[]): Promise<SearchResu
   const embs = new Map<number, Float32Array | undefined>();
   await db.photos.where('status').equals(1).each((r) => { embs.set(r.id!, r.emb); });
 
+  // Short words ("iş") only count at the start of a word, so "giriş" or "yaşayan" do not match.
+  const has = (hay: string, w: string) => (w.length < 4
+    ? new RegExp(`(^|[^\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'u').test(hay)
+    : hay.includes(stem(w)));
   const scored = items
     .filter(inRange)
     .map((m) => {
@@ -48,8 +53,8 @@ export async function searchPhotos(q: string, items: Item[]): Promise<SearchResu
       const sem = emb ? dot(qe, emb) : 0;
       const hay = `${m.title} ${m.ocr ?? ''} ${m.sub}`.toLocaleLowerCase('tr');
       const tagHay = m.tags.join(' ').toLocaleLowerCase('tr');
-      const kw = words.filter((w) => hay.includes(stem(w))).length;
-      const tag = words.filter((w) => tagHay.includes(stem(w))).length;
+      const kw = words.filter((w) => has(hay, w)).length;
+      const tag = words.filter((w) => has(tagHay, w)).length;
       return { m, sem, kw, tag, score: sem + KW_WEIGHT * (kw + 0.5 * tag) };
     })
 ;
