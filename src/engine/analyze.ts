@@ -9,7 +9,7 @@ const MIN_CATEGORY = 0.2; // the best concept must at least look like this much 
 const LOGIT_SCALE = 100; // CLIP's own temperature: turns cosine scores into probabilities
 const PHOTO_TIMEOUT = 45000; // ms: a photo that hangs (e.g. iOS paused the app) is skipped, not waited on forever
 const MIN_TAG = 0.22;
-const OCR_MIN_CONFIDENCE = 40; // whole-page confidence; screenshots score 80+, text-free photos give noise below 40
+const WORD_SURE = 60; // 0-100 per word: real text is kept even beside a picture, patterns in photos are not
 const OCR_MAX_SIDE = 1400; // px: enough for screen text, about half the pixels of the detail copy
 const KW_BOOST = 0.04; // words read in the photo (e.g. "müze"): ×55 in probability for that sub-category
 const TWIN_SIM = 0.92; // image similarity at which two photos count as near copies of each other
@@ -184,14 +184,15 @@ function titleOf(ocr: string, date: number) {
 async function ocrInput(work: Blob) {
   const bmp = await createImageBitmap(work);
   const s = Math.min(1, OCR_MAX_SIDE / Math.max(bmp.width, bmp.height));
-  if (s === 1) { bmp.close(); return work; }
+  const screen = bmp.height >= bmp.width * 1.6;
+  if (s === 1) { bmp.close(); return { img: work, screen }; }
   const c = document.createElement('canvas');
   c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
   c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
   bmp.close();
   const b = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/jpeg', 0.9));
   c.width = c.height = 0;
-  return b ?? work;
+  return { img: b ?? work, screen };
 }
 
 const withTimeout = <T,>(p: Promise<T>, ms: number) =>
@@ -277,8 +278,8 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
     const text = await (async () => {
       try { // reading text is a bonus: if it fails, the photo is still sorted by what it shows
         if (!ocr) return '';
-        const { data } = await withTimeout(ocr.recognize(await ocrInput(asBlob(r.work ?? r.thumb))), PHOTO_TIMEOUT);
-        return data.confidence >= OCR_MIN_CONFIDENCE ? data.text.replace(/\n{2,}/g, '\n').trim() : '';
+        const { img, screen } = await ocrInput(asBlob(r.work ?? r.thumb));
+        return await withTimeout(m.readText(ocr, img, screen, WORD_SURE), PHOTO_TIMEOUT);
       } catch { m.resetOcr(); ocr = await startOcr(); return ''; } finally { t1 = performance.now(); }
     })();
     let emb: Float32Array;

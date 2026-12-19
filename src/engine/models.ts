@@ -1,8 +1,26 @@
 // AI models, loaded on first use only (keeps the app's first screen fast).
-import { createWorker, type Worker as OcrWorker } from 'tesseract.js';
+import { createWorker, PSM, type Worker as OcrWorker } from 'tesseract.js';
 
 let ocrP: Promise<OcrWorker> | undefined;
-export const getOcr = () => (ocrP ??= createWorker(['tur', 'eng']));
+// AUTO finds the text areas first. The library's own default takes the whole picture for one block of text: it spent
+// up to 19 s inventing words in photos, and lost tables and text next to pictures.
+export const getOcr = () => (ocrP ??= createWorker(['tur', 'eng']).then(async (w) => { await w.setParameters({ tessedit_pageseg_mode: PSM.AUTO }); return w; }));
+/** The lines of a picture's text, only with words the reader is sure of (so photos give no made-up words). */
+async function sureLines(w: OcrWorker, img: Blob, sure: number) {
+  const { data } = await w.recognize(img, {}, { text: true, blocks: true });
+  return (data.blocks ?? []).flatMap((b) => b.paragraphs).flatMap((p) => p.lines)
+    .map((l) => l.words.filter((x) => x.confidence >= sure).map((x) => x.text).join(' ').trim())
+    .filter((l) => /[\p{L}\d]/u.test(l));
+}
+/** Reads a picture. A phone screen that seems empty (pale text on a coloured background) is read once more as one block. */
+export async function readText(w: OcrWorker, img: Blob, screen: boolean, sure: number) {
+  const size = (l: string[]) => l.join('').replace(/[^\p{L}]/gu, '').length;
+  const lines = await sureLines(w, img, sure);
+  if (!screen || size(lines) >= 12) return lines.join('\n');
+  await w.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK });
+  try { const again = await sureLines(w, img, sure); return (size(again) > size(lines) ? again : lines).join('\n'); }
+  finally { await w.setParameters({ tessedit_pageseg_mode: PSM.AUTO }); }
+}
 /** Drops a failed or stuck OCR worker; the next getOcr() starts a fresh one. */
 export const resetOcr = () => { ocrP?.then((w) => w.terminate()).catch(() => {}); ocrP = undefined; };
 
