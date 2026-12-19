@@ -4,7 +4,7 @@ import { createWorker, PSM, type Worker as OcrWorker } from 'tesseract.js';
 let ocrP: Promise<OcrWorker> | undefined;
 // AUTO finds the text areas first. The library's own default takes the whole picture for one block of text: it spent
 // up to 19 s inventing words in photos, and lost tables and text next to pictures.
-export const getOcr = () => (ocrP ??= createWorker(['tur', 'eng']).then(async (w) => { await w.setParameters({ tessedit_pageseg_mode: PSM.AUTO }); return w; }));
+export const getOcr = () => (ocrP ??= createWorker(['tur', 'eng']).then(async (w) => { await w.setParameters({ tessedit_pageseg_mode: PSM.AUTO, debug_file: '/dev/null' } as any); return w; }));
 /** The lines of a picture's text, only with words the reader is sure of (so photos give no made-up words). */
 async function sureLines(w: OcrWorker, img: Blob, sure: number) {
   const { data } = await w.recognize(img, {}, { text: true, blocks: true });

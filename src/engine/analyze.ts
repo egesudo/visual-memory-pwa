@@ -2,6 +2,7 @@
 import exifr from 'exifr';
 import { db, asBlob } from './db';
 import { fold } from './text';
+import { pagesOf } from './page';
 import { categories, OTHER_PROMPTS, SUB_TAGS, VOCAB, type CategoryId } from '../app/data';
 
 // Tuning values: CLIP cosine scores usually sit between 0.15 and 0.35. Adjust after real-phone tests.
@@ -12,6 +13,8 @@ const MIN_TAG = 0.22;
 const WORD_SURE = 60; // 0-100 per word: real text is kept even beside a picture, patterns in photos are not
 const OCR_MAX_SIDE = 1400; // px: enough for screen text, about half the pixels of the detail copy
 const KW_BOOST = 0.04; // words read in the photo (e.g. "müze"): ×55 in probability for that sub-category
+// What kind of page a screenshot is (page.ts) outweighs the picture: a coffee machine in a shop is shopping, not a cafe.
+const PAGE_BOOST = 0.06, PAGE_CUE = 0.02; // for the first two signs, and for each further one
 const TWIN_SIM = 0.92; // image similarity at which two photos count as near copies of each other
 // Each concept is framed both ways and averaged, so a screenshot is not pulled toward concepts that say "screenshot".
 const TEMPLATES = ['a photo of {}.', 'a phone screenshot showing {}.'];
@@ -137,11 +140,15 @@ export function classify(L: Labels, emb: Float32Array, text: string, dot: (a: Fl
   // sentence of a story or a caption: full weight there, half weight elsewhere.
   const short = text.split('\n').filter((l) => l.trim() && l.trim().split(/\s+/).length <= 4);
   const boostOf = (kw?: RegExp) => (!kw || !kw.test(text) ? 0 : short.some((l) => kw.test(l)) ? KW_BOOST : KW_BOOST / 2);
+  const pages = pagesOf(text);
+  const pageOf = (fits: (p: (typeof pages)[number]) => boolean) => Math.max(0, ...pages.filter(fits).map((p) => PAGE_BOOST + PAGE_CUE * (p.cues - 2)));
   const subs = L.subs.map((s) => {
     const look = Math.max(...s.embs.map((e) => dot(e, emb)));
-    return { ...s, look, score: look + boostOf(s.kw) };
+    // On a known kind of page, words of other categories are only what it talks about.
+    const word = !pages.length || pages.some((p) => p.cat === s.cat) ? boostOf(s.kw) : 0;
+    return { ...s, look, score: look + word + pageOf((p) => p.cat === s.cat && (!p.sub || p.sub === s.sub)) };
   });
-  const other = Math.max(...L.other.map((e) => dot(e, emb)));
+  const other = Math.max(...L.other.map((e) => dot(e, emb))) + pageOf((p) => p.cat === null);
   const peak = Math.max(other, ...subs.map((s) => s.score));
   const w = subs.map((s) => Math.exp((s.score - peak) * LOGIT_SCALE)), wOther = Math.exp((other - peak) * LOGIT_SCALE);
   const sum = w.reduce((a, b) => a + b, wOther);
@@ -151,7 +158,7 @@ export function classify(L: Labels, emb: Float32Array, text: string, dot: (a: Fl
   const [cat, p] = ranked[0], pOther = wOther / sum;
   const inCat = subs.filter((s) => s.cat === cat).sort((a, b) => b.score - a.score)[0];
   let best = { score: inCat.look, cat: cat as CategoryId | null, sub: inCat.sub };
-  if (pOther >= p || inCat.look < MIN_CATEGORY) best = { score: other, cat: null, sub: '' };
+  if (pOther >= p || (inCat.look < MIN_CATEGORY && !pages.length)) best = { score: other, cat: null, sub: '' };
   // How sure the decision is (probability lead over the runner-up): near copies follow the surer one.
   const margin = Math.round((best.cat ? p - Math.max(ranked[1]?.[1] ?? 0, pOther) : pOther - p) * 1000) / 1000;
   const tags = L.vocab.map((v) => ({ ...v, s: dot(v.emb, emb) })).filter((t) => t.s >= MIN_TAG).sort((a, b) => b.s - a.s);
@@ -160,7 +167,7 @@ export function classify(L: Labels, emb: Float32Array, text: string, dot: (a: Fl
   const fits = (t: { tr: string; en: string }) =>
     text.includes(fold(t.tr).slice(0, Math.max(4, t.tr.length - 2))) || text.includes(t.en) || !!SUB_TAGS[best.sub]?.includes(t.tr);
   const kept = tags.filter((t) => (wordy ? fits(t) : t.s >= top - 0.015)).slice(0, 4).map((t) => t.tr);
-  return { cat: best.cat, sub: best.sub, tags: kept, score: Math.round(best.score * 1000) / 1000, margin };
+  return { cat: best.cat, sub: best.sub, page: pages[0]?.id, tags: kept, score: Math.round(best.score * 1000) / 1000, margin };
 }
 
 function sourceOf(text: string, camera: boolean, png: boolean) {

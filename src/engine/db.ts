@@ -12,6 +12,7 @@ export interface PhotoRec {
   ocr?: string; emb?: Float32Array; title?: string; desc?: string;
   cat?: CategoryId | null; sub?: string; source?: string; tags?: string[]; kept?: 0 | 1;
   score?: number; margin?: number; // match strength, and how sure the category choice was (near copies follow the surer)
+  page?: string; // the kind of page it shows (engine/page.ts), if its text tells
   perf?: { ocr: number; clip: number; total: number }; // ms per photo, for speed tuning
   tries?: number; // analysis attempts; a photo that closed the app twice is skipped, so a scan never loops on it
 }
