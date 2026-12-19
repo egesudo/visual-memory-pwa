@@ -14,7 +14,7 @@ export const categories: Category[] = [
     { name: 'Restoranlar', prompts: ['a plate of food in a restaurant', 'a restaurant dining table'], kw: /menu|restoran|restaurant/ },
     { name: 'Barlar', prompts: ['cocktails at a bar', 'a bar counter at night'], kw: /kokteyl|cocktail|bira|beer|happy hour/ },
     { name: 'Müzeler', prompts: ['a museum gallery hall', 'a historic museum building', 'a museum entrance ticket'], kw: /muze|museum|oren yeri|sarayi\b/ },
-    { name: 'Doğa ve manzara', prompts: ['a scenic landscape', 'a sea view at sunset'] },
+    { name: 'Doğa ve manzara', prompts: ['a scenic landscape', 'a sea view at sunset', 'a lake surrounded by mountains'] },
   ] },
   { id: 'events', name: 'Etkinlikler', color: 'var(--shu)', subs: [
     { name: 'Konserler', prompts: ['a concert stage with lights', 'a concert poster'], kw: /konser|concert|canli muzik|live music|dj set/ },
@@ -29,7 +29,7 @@ export const categories: Category[] = [
     { name: 'Kitap sayfaları', prompts: ['a page of a printed book', 'an open book held in hands'], kw: /bolum|chapter|sayfa \d|page \d|— ?\d{1,4} ?—/ },
   ] },
   { id: 'activities', name: 'Aktiviteler', color: 'var(--moss)', subs: [
-    { name: 'Spor', prompts: ['people doing sports', 'a gym workout plan'], kw: /antrenman|workout|futbol|basketbol|squat|deadlift|bench press/ },
+    { name: 'Spor', prompts: ['people doing sports', 'a gym workout plan', 'people skiing on a snowy slope'], kw: /antrenman|workout|futbol|basketbol|squat|deadlift|bench press/ },
     { name: 'Yürüyüş', prompts: ['a hiking trail in a forest', 'a hiking route map'], kw: /yuruyus|parkur|rota|route|trail|hiking/ },
     { name: 'Seyahat', prompts: ['an airplane at an airport', 'a travel destination with tourists', 'a flight boarding pass'], kw: /ucus|flight|otel|hotel|boarding|tren bilet|train ticket/ },
   ] },
@@ -48,7 +48,7 @@ export const categories: Category[] = [
       kw: /beden\b|kiyafet|elbise|ayakkabi|sneaker|ceket|tisort|t-shirt|jean|sweater|jacket|kazak|botu?\b/ },
     { name: 'Elektronik', prompts: ['a phone, headphones or a gadget for sale', 'a laptop for sale'],
       kw: /kulaklik|headphone|iphone|laptop|tablet|bluetooth|akilli (telefon|saat)|smart ?(phone|watch)/ },
-    { name: 'Ev ve yaşam', prompts: ['furniture or home decor for sale', 'a kitchen product for sale'], kw: /mobilya|dekor|furniture|ikea|koltuk takim|kahve makine/ },
+    { name: 'Ev ve yaşam', prompts: ['furniture or home decor for sale', 'a kitchen product for sale', 'a furnished living room at home'], kw: /mobilya|dekor|furniture|ikea|koltuk takim|kahve makine/ },
     { name: 'Online sepet', prompts: ['an online shop product page with prices', 'a shopping cart with an add to cart button'],
       kw: /sepet|add to (cart|bag)|kargo|siparis|kupon|indirim/ },
   ] },
