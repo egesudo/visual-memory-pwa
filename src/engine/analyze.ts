@@ -1,6 +1,7 @@
 // Import → OCR → CLIP → category, tags, source. One photo at a time to stay inside iPhone memory limits.
 import exifr from 'exifr';
 import { db, asBlob } from './db';
+import { fold } from './text';
 import { categories, OTHER_PROMPTS, SUB_TAGS, VOCAB, type CategoryId } from '../app/data';
 
 // Tuning values: CLIP cosine scores usually sit between 0.15 and 0.35. Adjust after real-phone tests.
@@ -72,7 +73,7 @@ interface Labels {
   vocab: { tr: string; en: string; emb: Float32Array }[];
 }
 let labelsP: Promise<Labels> | undefined;
-/** "konser" also matches "konserler", but "km" no longer matches inside "ekmek": keywords match at word starts. */
+/** Text comes folded (text.ts). "konser" also matches "konserler", but "km" no longer matches inside "ekmek": keywords match at word starts. */
 const atWordStart = (re: RegExp) => new RegExp(`(?:^|[^\\p{L}\\d])(?:${re.source})`, 'u');
 
 /** Mean of the normalized embeddings of one concept's framings, normalized again. */
@@ -157,14 +158,14 @@ export function classify(L: Labels, emb: Float32Array, text: string, dot: (a: Fl
   const top = tags[0]?.s ?? 0;
   const wordy = text.replace(/\s+/g, '').length >= 20;
   const fits = (t: { tr: string; en: string }) =>
-    text.includes(t.tr.slice(0, Math.max(4, t.tr.length - 2))) || text.includes(t.en) || !!SUB_TAGS[best.sub]?.includes(t.tr);
+    text.includes(fold(t.tr).slice(0, Math.max(4, t.tr.length - 2))) || text.includes(t.en) || !!SUB_TAGS[best.sub]?.includes(t.tr);
   const kept = tags.filter((t) => (wordy ? fits(t) : t.s >= top - 0.015)).slice(0, 4).map((t) => t.tr);
   return { cat: best.cat, sub: best.sub, tags: kept, score: Math.round(best.score * 1000) / 1000, margin };
 }
 
 function sourceOf(text: string, camera: boolean, png: boolean) {
-  if (/instagram|takip et|beğen|follow|likes/.test(text)) return 'Instagram';
-  if (/tiktok|sana özel|for you/.test(text)) return 'TikTok';
+  if (/instagram|takip et|begen|follow|likes/.test(text)) return 'Instagram';
+  if (/tiktok|sana ozel|for you/.test(text)) return 'TikTok';
   return png || !camera ? 'Ekran görüntüsü' : 'Kamera';
 }
 
@@ -286,13 +287,13 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
       t2 = performance.now();
     } catch { // this photo cannot be analyzed: keep it, uncategorized, and go on with the rest
       await db.photos.update(id, { status: 1, cat: null, sub: '', tags: [], kept: 1, ocr: text,
-        title: titleOf(text, r.taken ?? r.lastMod), desc: 'Bu fotoğraf analiz edilemedi.', source: sourceOf(text.toLocaleLowerCase('tr'), r.camera, r.png) } as any);
+        title: titleOf(text, r.taken ?? r.lastMod), desc: 'Bu fotoğraf analiz edilemedi.', source: sourceOf(fold(text), r.camera, r.png) } as any);
       localStorage.removeItem(RUN_KEY);
       on({ stage: 'analyze', done: i + 1, total: ids.length, caught });
       continue;
     }
     const perf = { ocr: Math.round(t1 - t0), clip: Math.round(t2 - t1), total: Math.round(performance.now() - t0) }; // ms, for tuning speed
-    const lower = text.toLocaleLowerCase('tr');
+    const lower = fold(text);
     const c = classify(L, emb, lower, m.dot);
     let twin: (typeof seen)[number] | undefined, twinSim = TWIN_SIM;
     for (const p of seen) { const sim = m.dot(p.emb, emb); if (sim >= twinSim) { twin = p; twinSim = sim; } }
