@@ -67,6 +67,15 @@ export const SUB_TAGS: Record<string, string[]> = {
   'Elektronik': ['telefon', 'kulaklık', 'bilgisayar'], 'Ev ve yaşam': ['mobilya'], 'Online sepet': ['alışveriş'],
 };
 
+/** Tags that say what kind of page it is (kinds: engine/page.ts). */
+export const PAGE_TAGS: Record<string, string> = { chat: 'sohbet', bill: 'fatura', recipe: 'tarif', place: 'harita', menu: 'menü' };
+/** Names that become a tag when the text has them as a whole word. No names that are also plain words ("Getir", "Booking"). */
+export const BRANDS = [
+  'Nike', 'Adidas', 'Puma', 'New Balance', 'Zara', 'H&M', 'IKEA', 'Apple', 'iPhone', 'MacBook', 'Samsung', 'Xiaomi', 'Sony', 'Philips', 'Dyson',
+  'Trendyol', 'Hepsiburada', 'Amazon', 'Yemeksepeti', 'Starbucks', 'Spotify', 'Netflix', 'YouTube', 'LinkedIn', 'Airbnb', 'Biletix',
+  'OpenAI', 'ChatGPT', 'Anthropic', 'Claude', 'Gemini', 'Copilot', 'Midjourney', 'GitHub', 'Notion', 'Figma', 'Canva',
+];
+
 /** Photos that are not saved "memories": these win over the categories above. */
 export const OTHER_PROMPTS = [
   'a selfie of a person', 'a pet', 'a blurry random picture', 'a chat conversation', 'a receipt', 'a group of friends posing',

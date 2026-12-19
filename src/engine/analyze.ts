@@ -3,13 +3,13 @@ import exifr from 'exifr';
 import { db, asBlob } from './db';
 import { fold, sharedWords, wordsOf } from './text';
 import { pagesOf } from './page';
-import { categories, OTHER_PROMPTS, SUB_TAGS, VOCAB, type CategoryId } from '../app/data';
+import { BRANDS, categories, OTHER_PROMPTS, PAGE_TAGS, SUB_TAGS, VOCAB, type CategoryId } from '../app/data';
 
 // Tuning values: CLIP cosine scores usually sit between 0.15 and 0.35. Adjust after real-phone tests.
 const MIN_CATEGORY = 0.2; // the best concept must at least look like this much of a match
 const LOGIT_SCALE = 100; // CLIP's own temperature: turns cosine scores into probabilities
 const PHOTO_TIMEOUT = 45000; // ms: a photo that hangs (e.g. iOS paused the app) is skipped, not waited on forever
-const MIN_TAG = 0.22;
+const MIN_TAG = 0.22, OWN_TAG = 0.2, CLEAR_TAG = 0.26; // similarity a tag needs: any, the category's own, one of another category
 const WORD_SURE = 60; // 0-100 per word: real text is kept even beside a picture, patterns in photos are not
 const OCR_MAX_SIDE = 1400; // px: enough for screen text, about half the pixels of the detail copy
 const KW_BOOST = 0.04; // words read in the photo (e.g. "müze"): ×55 in probability for that sub-category
@@ -163,30 +163,58 @@ export function classify(L: Labels, emb: Float32Array, text: string, dot: (a: Fl
   if (pOther >= p || (inCat.look < MIN_CATEGORY && !pages.length)) best = { score: other, cat: null, sub: '' };
   // How sure the decision is (probability lead over the runner-up): near copies follow the surer one.
   const margin = Math.round((best.cat ? p - Math.max(ranked[1]?.[1] ?? 0, pOther) : pOther - p) * 1000) / 1000;
-  const tags = L.vocab.map((v) => ({ ...v, s: dot(v.emb, emb) })).filter((t) => t.s >= MIN_TAG).sort((a, b) => b.s - a.s);
-  const top = tags[0]?.s ?? 0;
-  const wordy = text.replace(/\s+/g, '').length >= 20;
-  const fits = (t: { tr: string; en: string }) =>
-    text.includes(fold(t.tr).slice(0, Math.max(4, t.tr.length - 2))) || text.includes(t.en) || !!SUB_TAGS[best.sub]?.includes(t.tr);
-  const kept = tags.filter((t) => (wordy ? fits(t) : t.s >= top - 0.015)).slice(0, 4).map((t) => t.tr);
-  return { cat: best.cat, sub: best.sub, page: pages[0]?.id, tags: kept, score: Math.round(best.score * 1000) / 1000, margin };
+  return { cat: best.cat, sub: best.sub, page: pages[0]?.id as string | undefined, score: Math.round(best.score * 1000) / 1000, margin };
 }
+const NAMING = new Set(Object.values(SUB_TAGS).flat()); // tags that name a category, like "konser" or "kahve"
+const BRAND_RE = BRANDS.map((b) => [b, new RegExp(`\\b${fold(b)}\\b`)] as const);
+/** Tags for the final category: its own ones first, then what else is seen or read, never one that names another category. */
+export function tagsOf(L: Labels, emb: Float32Array, text: string, c: { cat: CategoryId | null; sub: string; page?: string }, dot: (a: Float32Array, b: Float32Array) => number) {
+  const own = new Set(categories.find((x) => x.id === c.cat)?.subs.flatMap((s) => SUB_TAGS[s.name] ?? []));
+  const ofSub = SUB_TAGS[c.sub] ?? [];
+  const seen = L.vocab.map((v) => ({ tr: v.tr, en: v.en, s: dot(v.emb, emb) })).sort((a, b) => b.s - a.s);
+  const top = seen[0]?.s ?? 0;
+  const wordy = text.replace(/\s+/g, '').length >= 20;
+  // Words of 3 letters are left out ("not" is also English, "kod" is in every message about a code), and "Pazar" is a day.
+  const read = (w: string) => w.length > 3 && w !== 'pazar' && new RegExp(`\\b${fold(w)}`).test(text);
+  const best = seen.find((t) => ofSub.includes(t.tr) && t.s >= OWN_TAG)?.tr;
+  const kept = seen.filter((t) => {
+    if (t.s < MIN_TAG) return false;
+    if (NAMING.has(t.tr) && !own.has(t.tr)) return !c.cat && !wordy && t.s >= CLEAR_TAG;
+    if (!wordy) return t.s >= top - 0.015;
+    return ofSub.includes(t.tr) || (c.page !== 'chat' && (read(t.tr) || read(t.en))); // a chat only talks about things
+  }).map((t) => t.tr);
+  const page = c.page && PAGE_TAGS[c.page];
+  const brands = c.page === 'chat' ? [] : BRAND_RE.filter(([, re]) => re.test(text)).map(([b]) => b).slice(0, 2);
+  return [...new Set([...(best ? [best] : []), ...(page ? [page] : []), ...kept.slice(0, 4 - brands.length), ...brands])].slice(0, 5);
+}
+const descOf = (tags: string[], text: string) =>
+  (tags.length ? `Öne çıkanlar: ${tags.join(', ')}.` : 'Belirgin bir öğe bulunamadı.') + (text ? ' Görselde okunabilir yazı var.' : '');
 
-function sourceOf(text: string, camera: boolean, png: boolean) {
-  if (/instagram|takip et|begen|follow|likes/.test(text)) return 'Instagram';
-  if (/tiktok|sana ozel|for you/.test(text)) return 'TikTok';
+export function sourceOf(text: string, camera: boolean, png: boolean) {
+  // The app's own bar or buttons, not a page that mentions it ("followed", "8 bin beğeni" on X).
+  const bar = text.split('\n').slice(0, 4).join('\n');
+  const follow = /takip et\b|takiptesin|\bfollow(ing)?\b/.test(text);
+  if (/^\W*instagram\W*$/m.test(bar) || (follow && /\d[^\n]{0,4} ?(begenme\b|likes\b)|begenen/.test(text) && !/\brepost|yeniden gonderi/.test(text))) return 'Instagram';
+  if (/^\W*tiktok\W*$/m.test(bar) || (/sana ozel|for you/.test(bar) && follow)) return 'TikTok';
   return png || !camera ? 'Ekran görüntüsü' : 'Kamera';
 }
 
+// Lines that name the app or the screen, not what is on it.
+const APP_LINE = /^\W*(instagram|tiktok|linkedin|google play|app store|urun detayi|product details?|gonderi|post|ara|search|[^ ]+ ara|geri|back|paylas|share|kampanyalar|\d[\d., ]*\S{0,3} ?(begenme|begeni|likes))\W*$/;
 const PRICE = /\.{3,}|\d\s*[₺£$€]|[₺£$€]\s*\d|\d+[.,]\d{2}\b/;
-function titleOf(ocr: string, date: number) {
-  const lines = ocr.split('\n').map((l) => l.trim()).filter((l) => l && !PRICE.test(l) && /\p{L}{3,}/u.test(l));
+export function titleOf(ocr: string, date: number) {
+  const read = ocr.split('\n').map((l) => l.replace(/\s*\S?\s*(takip et|takiptesin|follow(ing)?)\s*$/i, '').replace(/^[^\p{L}\d]+/u, '').trim())
+    .filter((l, i, all) => l && !PRICE.test(l) && /\p{L}{3,}/u.test(l) && !(i && all[i - 1].length > 30 && /^\p{Ll}/u.test(l))); // not the second half of a sentence
+  const named = read.filter((l) => !APP_LINE.test(fold(l)));
+  const lines = named.length ? named : read;
   const words = (l: string) => l.split(/\s+/).filter((w) => /\p{L}{3,}/u.test(w)).length;
   if (lines.length >= 2 && words(lines[0]) === 1 && words(lines[1]) === 1 && (lines[0] + lines[1]).length <= 40) {
     return `${lines[0]} ${lines[1]}`; // a big heading wrapped onto two lines
   }
   const line = lines.find((l) => l.length >= 6 && l.length <= 48 && words(l) >= 2) ?? lines.find((l) => l.length >= 5 && l.length <= 48);
-  return line ?? `${new Date(date).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })} fotoğrafı`;
+  if (line) return line;
+  if (lines[0]?.length > 48) return lines[0].slice(0, 46).replace(/\s+\S*$/, '') + '…'; // only long sentences: the start of the first
+  return `${new Date(date).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })} fotoğrafı`;
 }
 
 /** A smaller copy for reading text: screen text stays legible, and OCR time follows the pixel count. */
@@ -324,11 +352,17 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
     const group = copiesOf(self, seen, m.dot);
     const { cat, sub, margin } = group.reduce((a, b) => (b.margin > a.margin ? b : a));
     Object.assign(c, { cat, sub, margin });
+    const tags = tagsOf(L, emb, lower, c, m.dot);
     for (const p of group) {
       if (p !== self && (p.cat !== cat || p.sub !== sub)) {
         // edited is missing on photos from before it was recorded: they may hold the user's choice, so they stay too.
         let changed = false;
-        await db.photos.where(':id').equals(p.id).modify((x) => { if (x.edited === 0) { Object.assign(x, { cat, sub, margin }); changed = true; } });
+        await db.photos.where(':id').equals(p.id).modify((x) => { 
+          if (x.edited !== 0) return;
+          const t = tagsOf(L, p.emb, fold(x.ocr ?? ''), { cat, sub, page: x.page }, m.dot);
+          Object.assign(x, { cat, sub, margin, tags: t, desc: descOf(t, x.ocr ?? '') });
+          changed = true;
+        });
         if (!changed) continue;
         caught += Number(!!cat) - Number(!!p.cat);
       }
@@ -336,9 +370,8 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
     }
     seen.push(self);
     if (cat) caught++;
-    const desc = (c.tags.length ? `Öne çıkanlar: ${c.tags.join(', ')}.` : 'Belirgin bir öğe bulunamadı.') + (text ? ' Görselde okunabilir yazı var.' : '');
     await db.photos.update(id, {
-      status: 1, ocr: text, emb, ...c, desc, kept: 1, edited: 0, perf,
+      status: 1, ocr: text, emb, ...c, tags, desc: descOf(tags, text), kept: 1, edited: 0, perf,
       source: sourceOf(lower, r.camera, r.png), title: titleOf(text, r.taken ?? r.lastMod),
     } as any);
     localStorage.removeItem(RUN_KEY);
