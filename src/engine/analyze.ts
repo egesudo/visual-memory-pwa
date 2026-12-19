@@ -1,7 +1,7 @@
 // Import → OCR → CLIP → category, tags, source. One photo at a time to stay inside iPhone memory limits.
 import exifr from 'exifr';
 import { db, asBlob } from './db';
-import { fold } from './text';
+import { fold, sharedWords, wordsOf } from './text';
 import { pagesOf } from './page';
 import { categories, OTHER_PROMPTS, SUB_TAGS, VOCAB, type CategoryId } from '../app/data';
 
@@ -15,7 +15,9 @@ const OCR_MAX_SIDE = 1400; // px: enough for screen text, about half the pixels 
 const KW_BOOST = 0.04; // words read in the photo (e.g. "müze"): ×55 in probability for that sub-category
 // What kind of page a screenshot is (page.ts) outweighs the picture: a coffee machine in a shop is shopping, not a cafe.
 const PAGE_BOOST = 0.06, PAGE_CUE = 0.02; // for the first two signs, and for each further one
-const TWIN_SIM = 0.92; // image similarity at which two photos count as near copies of each other
+// Copies of one picture (saved again, cropped, scrolled, dark mode) are kept together. Pictures without text must look
+// alike; screens with text look alike anyway, so they must also share their words.
+const COPY_LOOK = 0.92, COPY_LOOK_TEXT = 0.8, COPY_WORDS = 0.7, TEXT_WORDS = 6;
 // Each concept is framed both ways and averaged, so a screenshot is not pulled toward concepts that say "screenshot".
 const TEMPLATES = ['a photo of {}.', 'a phone screenshot showing {}.'];
 const RUN_KEY = 'vm-analyzing';
@@ -238,6 +240,21 @@ async function embedPhoto(embedImage: (px: Float32Array) => Promise<Float32Array
 }
 
 /** Analyzes every waiting photo. Survives the app being closed: waiting photos stay waiting. */
+interface Seen { id: number; emb: Float32Array; words: Set<string>; cat: CategoryId | null; sub: string; margin: number }
+function isCopy(a: Seen, b: Seen, dot: (a: Float32Array, b: Float32Array) => number) {
+  const few = Math.min(a.words.size, b.words.size), many = Math.max(a.words.size, b.words.size);
+  if (few < TEXT_WORDS && many >= 2 * TEXT_WORDS) return false; // one is a page of text, the other is not
+  const look = dot(a.emb, b.emb);
+  if (look < (few < TEXT_WORDS ? COPY_LOOK : COPY_LOOK_TEXT)) return false;
+  return few < 2 || sharedWords(a.words, b.words) >= COPY_WORDS; // almost empty pages look alike too: their words tell
+}
+/** The photo and every copy of it, and their copies: the same group whatever order they were analyzed in. */
+function copiesOf(p: Seen, seen: Seen[], dot: (a: Float32Array, b: Float32Array) => number) {
+  const group = new Set([p]);
+  for (const a of group) for (const b of seen) if (!group.has(b) && isCopy(a, b, dot)) group.add(b);
+  return [...group];
+}
+
 export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
   // If iOS killed the app mid-photo last time, skip that photo instead of crashing again.
   const crashed = Number(localStorage.getItem(RUN_KEY));
@@ -260,9 +277,9 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
   let ocr = await startOcr();
   prep('Görsel modeli hazırlanıyor', 0.1);
   await m.loadClip((pct) => prep(pct < 1 ? `Görsel modeli indiriliyor, %${Math.round(pct * 100)}` : 'Görsel modeli açılıyor', 0.1 + 0.9 * pct));
-  // Photos analyzed so far (this scan and earlier ones): a near copy of one of them follows the surer decision.
-  const seen: { emb: Float32Array; cat: CategoryId | null; sub: string; margin: number }[] = [];
-  await db.photos.where('status').equals(1).each((p) => { if (p.emb && typeof p.margin === 'number') seen.push({ emb: p.emb, cat: p.cat ?? null, sub: p.sub ?? '', margin: p.margin }); });
+  // Photos analyzed so far (this scan and earlier ones): copies all follow the surest decision among them.
+  const seen: Seen[] = [];
+  await db.photos.where('status').equals(1).each((p) => { if (p.emb && typeof p.margin === 'number') seen.push({ id: p.id!, emb: p.emb, words: wordsOf(fold(p.ocr ?? '')), cat: p.cat ?? null, sub: p.sub ?? '', margin: p.margin }); });
 
   for (const [i, id] of ids.entries()) {
     if (stopped()) return;
@@ -303,14 +320,25 @@ export async function analyzeAll(on: OnProgress, stopped: () => boolean) {
     const perf = { ocr: Math.round(t1 - t0), clip: Math.round(t2 - t1), total: Math.round(performance.now() - t0) }; // ms, for tuning speed
     const lower = fold(text);
     const c = classify(L, emb, lower, m.dot);
-    let twin: (typeof seen)[number] | undefined, twinSim = TWIN_SIM;
-    for (const p of seen) { const sim = m.dot(p.emb, emb); if (sim >= twinSim) { twin = p; twinSim = sim; } }
-    if (twin && twin.margin > c.margin && twin.cat !== c.cat) Object.assign(c, { cat: twin.cat, sub: twin.sub, margin: twin.margin });
-    seen.push({ emb, cat: c.cat, sub: c.sub, margin: c.margin });
-    if (c.cat) caught++;
+    const self: Seen = { id, emb, words: wordsOf(lower), cat: c.cat, sub: c.sub, margin: c.margin };
+    const group = copiesOf(self, seen, m.dot);
+    const { cat, sub, margin } = group.reduce((a, b) => (b.margin > a.margin ? b : a));
+    Object.assign(c, { cat, sub, margin });
+    for (const p of group) {
+      if (p !== self && (p.cat !== cat || p.sub !== sub)) {
+        // edited is missing on photos from before it was recorded: they may hold the user's choice, so they stay too.
+        let changed = false;
+        await db.photos.where(':id').equals(p.id).modify((x) => { if (x.edited === 0) { Object.assign(x, { cat, sub, margin }); changed = true; } });
+        if (!changed) continue;
+        caught += Number(!!cat) - Number(!!p.cat);
+      }
+      Object.assign(p, { cat, sub, margin });
+    }
+    seen.push(self);
+    if (cat) caught++;
     const desc = (c.tags.length ? `Öne çıkanlar: ${c.tags.join(', ')}.` : 'Belirgin bir öğe bulunamadı.') + (text ? ' Görselde okunabilir yazı var.' : '');
     await db.photos.update(id, {
-      status: 1, ocr: text, emb, ...c, desc, kept: 1, perf,
+      status: 1, ocr: text, emb, ...c, desc, kept: 1, edited: 0, perf,
       source: sourceOf(lower, r.camera, r.png), title: titleOf(text, r.taken ?? r.lastMod),
     } as any);
     localStorage.removeItem(RUN_KEY);

@@ -6,3 +6,11 @@
  */
 export const fold = (s: string) =>
   s.replace(/İ/g, 'i').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
+
+export const wordsOf = (folded: string) => new Set(folded.split(/[^a-z0-9]+/).filter((w) => w.length > 2));
+/** Share of the shorter text's words that the other one has too (a scrolled or cropped copy keeps most of them). */
+export function sharedWords(a: Set<string>, b: Set<string>) {
+  let n = 0;
+  a.forEach((w) => { if (b.has(w)) n++; });
+  return n / (Math.min(a.size, b.size) || 1);
+}
