@@ -91,6 +91,10 @@ export const VOCAB: [tr: string, en: string][] = [
 export const QUERY_EXTRA: [string, string][] = [
   ['beyaz', 'white'], ['siyah', 'black'], ['kırmızı', 'red'], ['mavi', 'blue'], ['yeşil', 'green'],
   ['ekran görüntüsü', 'screenshot'], ['gece', 'night'], ['kar', 'snow'],
+  ['kanepe', 'sofa'], ['koltuk', 'armchair'], ['masa', 'table'], ['ev', 'house interior'], ['bina', 'building'], ['göl', 'lake'], ['nehir', 'river'],
+  ['ağaç', 'tree'], ['kuş', 'bird'], ['bebek', 'baby'], ['çocuk', 'child'], ['insan', 'person'], ['arkadaş', 'group of friends'], ['tekne', 'boat'],
+  ['gemi', 'ship'], ['kahvaltı', 'breakfast'], ['pizza', 'pizza'], ['hamburger', 'burger'], ['çay', 'tea'], ['saat', 'watch'], ['çanta', 'bag'],
+  ['elbise', 'dress'], ['fatura', 'invoice'], ['fiş', 'receipt'], ['hava durumu', 'weather forecast'], ['futbol', 'football match'],
 ];
 
 export const SOURCES = ['Instagram', 'TikTok', 'Ekran görüntüsü', 'Kamera'];
