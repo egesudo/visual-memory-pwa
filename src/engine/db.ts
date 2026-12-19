@@ -51,6 +51,6 @@ export function saveEdit(id: number, patch: Partial<Item>) {
   if (patch.tags) p.tags = patch.tags;
   if ('kept' in patch) p.kept = patch.kept ? 1 : 0;
   if ('cat' in patch || 'sub' in patch || patch.tags) p.edited = 1; // the scan never changes it again
-  if ('cat' in patch) p.margin = 1; // nothing is surer: copies follow the user's choice
+  if ('cat' in patch) p.margin = 2; // a scan gives 1 at most, so copies follow the user's choice
   return db.photos.update(id, p as any);
 }
